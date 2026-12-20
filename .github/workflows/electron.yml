@@ -34,5 +34,8 @@ jobs:
           cache-dependency-path: electron/package-lock.json
       - run: npm ci
       - run: npm test
+      # The unpacked folder, as noctorium-frontend-builds zips it: the installers (a .deb needs an author's email) are not shipped.
       - name: Package
-        run: npm run dist -- --publish never
+        run: npx electron-builder --dir --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
