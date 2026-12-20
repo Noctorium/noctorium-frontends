@@ -1,0 +1,21 @@
+[package]
+name = "noctorium-tauri"
+version = "0.73.0"
+edition = "2021"
+description = "A front-end of Noctorium: its screens written in Rust (Leptos) in a Tauri window, opened from Noctorium's Settings › Front end."
+license = "GPL-3.0-only"
+repository = "https://github.com/Noctorium/noctorium-desktop-tauri"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["image-png"] }
+noctorium-client = { git = "https://github.com/Noctorium/noctorium-client" }
+serde_json = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

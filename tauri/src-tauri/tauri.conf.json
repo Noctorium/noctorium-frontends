@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Noctorium Tauri",
+  "version": "0.73.0",
+  "identifier": "app.noctorium.tauri",
+  "build": {
+    "frontendDist": "../ui/dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Music",
+    "shortDescription": "A front-end of Noctorium",
+    "icon": ["icons/icon.png", "icons/icon.ico"]
+  }
+}
