@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'">
+  <title>Noctorium</title>
+  <style>
+    html, body { height: 100%; margin: 0; background: #000; color: #f3f1f8; font: 15px system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+    img { width: 96px; height: 96px; border-radius: 22px; animation: breathe 2.4s ease-in-out infinite; }
+    @keyframes breathe { 50% { opacity: .55; transform: scale(.97); } }
+    p { margin: 0; color: #9d99ae; max-width: 520px; text-align: center; white-space: pre-wrap; }
+    .problem img { animation: none; opacity: .6; }
+    .problem p { color: #ff7a8a; }
+    a { color: #1a0f2b; background: #b47cff; border-radius: 10px; padding: 9px 16px; text-decoration: none; font-weight: 600; display: none; }
+    .problem a { display: inline-block; }
+  </style>
+</head>
+<body>
+  <img src="../noctorium.png" alt="">
+  <p id="words">Starting Noctorium…</p>
+  <a href="?retry=1">Try again</a>
+  <script>
+    const problem = new URLSearchParams(location.search).get('problem');
+    if (problem) {
+      document.body.classList.add('problem');
+      document.getElementById('words').textContent = problem;
+    }
+  </script>
+</body>
+</html>
