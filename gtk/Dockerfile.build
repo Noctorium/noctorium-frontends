@@ -1,0 +1,12 @@
+# The GTK build and its tests on Debian, for building from Windows or a Mac:
+#   docker build -f Dockerfile.build -t noctorium-gtk-build .
+#   docker run --rm -v "$PWD:/src" noctorium-gtk-build
+FROM rust:1-trixie
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libgtk-4-dev \
+      xvfb xauth dbus-x11 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav \
+      default-jre-headless mpv imagemagick x11-apps \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+ENV CARGO_TARGET_DIR=/target
+CMD ["sh", "-c", "cargo build --release && cargo test --release"]

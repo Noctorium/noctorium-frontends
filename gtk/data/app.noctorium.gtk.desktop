@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Noctorium GTK
+GenericName=Music player
+Comment=YouTube Music, SoundCloud, Spotify, Bandcamp and more in one player, on Noctorium's own engine
+Exec=noctorium-gtk
+Icon=app.noctorium.gtk
+Terminal=false
+Categories=Audio;AudioVideo;Player;GTK;
+Keywords=music;player;youtube;soundcloud;spotify;bandcamp;noctorium;
+StartupNotify=true
+StartupWMClass=app.noctorium.gtk
