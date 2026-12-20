@@ -1,12 +1,20 @@
-name: CI
+name: electron
 
-# Tested and packaged on Windows, Linux and a Mac -- a front-end, with no engine inside -- and the
-# packages kept as artifacts to try.
+# Noctorium Electron, tested and packaged on Windows, Linux and a Mac.
 on:
   push:
     branches: [main]
+    paths: ['electron/**', '.github/workflows/electron.yml']
   pull_request:
+    paths: ['electron/**', '.github/workflows/electron.yml']
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: electron
 
 jobs:
   build:
@@ -23,18 +31,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: electron/package-lock.json
       - run: npm ci
       - run: npm test
       - name: Package
         run: npm run dist -- --publish never
-      - uses: actions/upload-artifact@v4
-        with:
-          name: noctorium-electron-${{ matrix.os }}
-          path: |
-            dist/*.exe
-            dist/*.zip
-            dist/*.dmg
-            dist/*.AppImage
-            dist/*.deb
-            dist/*.tar.gz
-          if-no-files-found: warn

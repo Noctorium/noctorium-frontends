@@ -1,15 +1,21 @@
-name: noctorium-client
+name: client
 
-# The wire's types tested against Noctorium-Base's web/fixtures, written from the real wire: a change to the wire that
-# the types no longer read fails here.
+# noctorium-client, the wire's types every Rust front-end here reads, tested against Noctorium-Base's web/fixtures
+# (written from the real wire): a change to the wire that the types no longer read fails here.
 on:
   push:
     branches: [main]
+    paths: ['client/**', '.github/workflows/client.yml']
   pull_request:
+    paths: ['client/**', '.github/workflows/client.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: client
 
 jobs:
   test:

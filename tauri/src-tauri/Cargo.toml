@@ -12,7 +12,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["image-png"] }
-noctorium-client = { git = "https://github.com/Noctorium/noctorium-client" }
+noctorium-client = { path = "../../client" }
 serde_json = "1"
 
 [profile.release]

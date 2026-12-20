@@ -1,0 +1,33 @@
+name: winui
+
+# Noctorium WinUI, tested and published on Windows.
+on:
+  push:
+    branches: [main]
+    paths: ['winui/**', '.github/workflows/winui.yml']
+  pull_request:
+    paths: ['winui/**', '.github/workflows/winui.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: winui
+    shell: bash
+
+jobs:
+  build:
+    name: windows-x64
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Tests
+        run: dotnet test tests/Noctorium.WinUI.Tests
+      - name: Publish
+        run: dotnet publish src/Noctorium.WinUI -c Release -r win-x64 -o out/noctorium-winui

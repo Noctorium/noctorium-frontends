@@ -1,12 +1,17 @@
-name: CI
+name: tauri
 
-# Tested and bundled on Windows, Linux and a Mac -- a front-end, with no engine inside -- and the
-# bundles kept as artifacts to try.
+# Noctorium Tauri on Windows, Linux and a Mac: its screens (Rust with Leptos) built to WebAssembly in tauri/ui/dist,
+# then the app around them. The screens are kept as an artifact to try in a browser.
 on:
   push:
     branches: [main]
+    paths: ['tauri/**', 'client/**', '.github/workflows/tauri.yml']
   pull_request:
+    paths: ['tauri/**', 'client/**', '.github/workflows/tauri.yml']
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -29,8 +34,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            src-tauri
-            ui
+            tauri/src-tauri
+            tauri/ui
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -39,9 +44,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
-      # The screens (Rust with Leptos) to WebAssembly in ui/dist, which the app's build takes in.
       - name: Screens
-        working-directory: ui
+        working-directory: tauri/ui
         run: |
           cargo clippy --target wasm32-unknown-unknown -- -D warnings
           cargo test
@@ -50,25 +54,11 @@ jobs:
         if: runner.os == 'Linux'
         with:
           name: noctorium-tauri-screens
-          path: ui/dist
-      - name: Tests
-        working-directory: src-tauri
+          path: tauri/ui/dist
+      - name: Tests, and the app built
+        working-directory: tauri/src-tauri
+        shell: bash
         run: |
           cargo clippy --all-targets -- -D warnings
           cargo test
-      - name: Bundle
-        working-directory: src-tauri
-        shell: bash
-        run: |
-          cargo install tauri-cli --version "^2" --locked
-          cargo tauri build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: noctorium-tauri-${{ matrix.os }}
-          path: |
-            src-tauri/target/release/bundle/**/*.msi
-            src-tauri/target/release/bundle/**/*.exe
-            src-tauri/target/release/bundle/**/*.dmg
-            src-tauri/target/release/bundle/**/*.deb
-            src-tauri/target/release/bundle/**/*.AppImage
-          if-no-files-found: warn
+          npx --yes @tauri-apps/cli@^2 build --no-bundle
