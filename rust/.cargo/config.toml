@@ -1,0 +1,3 @@
+# libopus, built by Noctorium's own player, asks for a CMake older than CMake 4 still accepts.
+[env]
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"
