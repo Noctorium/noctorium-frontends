@@ -1,0 +1,30 @@
+name: noctorium-client
+
+# The wire's types tested against Noctorium-Base's web/fixtures, written from the real wire: a change to the wire that
+# the types no longer read fails here.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Noctorium/Noctorium-Base
+          path: base
+          sparse-checkout: web/fixtures
+      - run: cargo test
+        env:
+          NOCTORIUM_FIXTURES: ${{ github.workspace }}/base/web/fixtures
+      - run: cargo clippy --all-targets -- -D warnings
+      # Tauri's screens use the types in WebAssembly, without the connection.
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo clippy --no-default-features --target wasm32-unknown-unknown -- -D warnings

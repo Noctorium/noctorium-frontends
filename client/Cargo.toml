@@ -1,0 +1,22 @@
+[package]
+name = "noctorium-client"
+version = "0.70.0"
+edition = "2021"
+description = "Noctorium's wire for the Rust front-ends: the /api/live connection, its parts as types, and the state they make"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+# Noctorium's /api/live, on this computer only, so no TLS.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+
+[features]
+default = ["connect"]
+# The /api/live connection (Client). Off for WebAssembly, which has no sockets of this kind.
+connect = ["dep:tungstenite"]
