@@ -10,8 +10,9 @@ On each of those four, Play and then Pause pressed inside the front-end (through
 
 ## Differences seen on Home (2026-12-21)
 
-- **WinUI and Rust** had no mood chips under the service filters; added in the commit after these shots.
+- **WinUI and Rust** had no mood chips under the service filters; added (the shots here have them).
 - **Rust** said "Good night" at night where the app says "Still up", and changed greeting an hour early; fixed with the moods.
-- **Tauri** stayed on "Waiting for Noctorium…": the first parts Noctorium sends were cleared before the screens asked for them. Fixed in `tauri/src-tauri`; its sidebar also showed the classic mark, now the App icon setting's.
+- **Tauri** stayed on "Waiting for Noctorium…": the app granted its window no capabilities, so Tauri refused its event listener, and the first parts could be cleared before the screens asked for them. Both fixed; its sidebar also showed the classic mark (now the App icon setting's), left out Noctorium's own playlists, and Tauri and GTK had five of the nine service filters. All fixed.
 - **Electron** adds Together to the sidebar and a help button beside Your year, which the app has elsewhere.
+- **GTK** runs only on Linux and was not opened here: it is built and tested in CI.
 - None of the front-ends shows the app's **Your year** button or the account picture on Home, except Electron's Your year.
