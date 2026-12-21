@@ -4,7 +4,9 @@ The Kotlin desktop app (Noctorium-Desktop), one screenshot per page, from an iso
 
 `home` · `search` · `link` · `library` · `downloads` · `now-playing` · `queue` · `connect` · `settings` · `account`
 
-`frontends/` holds each front-end's Home on the same Noctorium at the same time, opened by Noctorium from noctorium-frontend-builds' release (0.73.0): `rust-home.png`, `winui-home.png`, `electron-home.png`.
+`frontends/` holds each front-end's Home on the same Noctorium at the same time, opened by Noctorium from noctorium-frontend-builds' release (0.73.0): `rust-home.png`, `winui-home.png`, `electron-home.png`, `tauri-home.png`.
+
+On each of those four, Play and then Pause pressed inside the front-end (through UI Automation) played and paused Noctorium, read back over the wire.
 
 ## Differences seen on Home (2026-12-21)
 

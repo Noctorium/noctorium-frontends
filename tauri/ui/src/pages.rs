@@ -10,8 +10,17 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use wasm_bindgen::JsValue;
 
-const FILTERS: [(&str, &str); 5] =
-    [("all", "All"), ("youtube_music", "YouTube Music"), ("soundcloud", "SoundCloud"), ("bandcamp", "Bandcamp"), ("spotify", "Spotify")];
+const FILTERS: [(&str, &str); 9] = [
+    ("all", "All"),
+    ("youtube_music", "YouTube Music"),
+    ("soundcloud", "SoundCloud"),
+    ("bandcamp", "Bandcamp"),
+    ("spotify", "Spotify"),
+    ("vk", "VK Music"),
+    ("deezer", "Deezer"),
+    ("tidal", "Tidal"),
+    ("apple_music", "Apple Music"),
+];
 const MOODS: [(&str, &str); 7] =
     [("FOCUS", "Focus"), ("GYM", "Gym"), ("CHILL", "Chill"), ("PARTY", "Party"), ("SLEEP", "Sleep"), ("SAD", "Sad"), ("HAPPY", "Happy")];
 /// The settings drawn here as switches: (the part's field and the command, which share a name; what it is called).
