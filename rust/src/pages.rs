@@ -35,13 +35,12 @@ pub fn show(ui: &mut Ui, view: &mut View, state: &State) {
 
 // ------------------------------------------------------------------------------------------------------- Home
 
-const FILTERS: [(&str, &str); 9] = [
+const FILTERS: [(&str, &str); 8] = [
     ("ALL", "All"),
     ("YOUTUBE_MUSIC", "YouTube Music"),
     ("SOUNDCLOUD", "SoundCloud"),
     ("BANDCAMP", "Bandcamp"),
     ("SPOTIFY", "Spotify"),
-    ("VK", "VK Music"),
     ("DEEZER", "Deezer"),
     ("TIDAL", "Tidal"),
     ("APPLE_MUSIC", "Apple Music"),
@@ -162,14 +161,13 @@ fn playlist_shelf(ui: &mut Ui, view: &mut View, id: &str, heading: &str, subtitl
 
 const KINDS: [(&str, &str); 3] = [("MUSIC", "Music"), ("PLAYLISTS", "Playlists"), ("ARTISTS", "Artists")];
 
-const MODES: [(&str, &str); 10] = [
+const MODES: [(&str, &str); 9] = [
     ("HYBRID", "Hybrid"),
     ("SOUNDCLOUD", "SoundCloud"),
     ("YOUTUBE_MUSIC", "YouTube Music"),
     ("YOUTUBE_VIDEO", "YouTube Videos"),
     ("BANDCAMP", "Bandcamp"),
     ("SPOTIFY", "Spotify"),
-    ("VK", "VK Music"),
     ("DEEZER", "Deezer"),
     ("TIDAL", "Tidal"),
     ("APPLE_MUSIC", "Apple Music"),
@@ -201,8 +199,8 @@ fn search(ui: &mut Ui, view: &mut View, state: &State) {
     ui.add_space(18.0);
     let hint = match kind {
         "PLAYLISTS" => "A playlist's name or a mood: “lofi”, “gym”, “90s hits”, or !ytm, !sc for one service",
-        "ARTISTS" => "An artist's name, on every service or with !ytm, !sc, !sp, !bc, !vk, !am, !dz, !td for one",
-        _ => "Artists, songs, albums and playlists, or !ytm, !sc, !sp, !bc, !vk, !am, !dz, !td for one service",
+        "ARTISTS" => "An artist's name, on every service or with !ytm, !sc, !sp, !bc, !am, !dz, !td for one",
+        _ => "Artists, songs, albums and playlists, or !ytm, !sc, !sp, !bc, !am, !dz, !td for one service",
     };
     let field = egui::Frame::new().fill(look.card).corner_radius(16).inner_margin(egui::Margin::symmetric(14, 10)).stroke(Stroke::new(1.0_f32, look.line)).show(ui, |ui| {
         ui.horizontal(|ui| {

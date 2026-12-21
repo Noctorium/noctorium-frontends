@@ -56,7 +56,7 @@ public sealed partial class MainWindow
     private static readonly (string Name, string Label)[] Filters =
     [
         ("all", "All"), ("YOUTUBE_MUSIC", "YouTube Music"), ("SOUNDCLOUD", "SoundCloud"), ("BANDCAMP", "Bandcamp"),
-        ("SPOTIFY", "Spotify"), ("VK", "VK Music"), ("DEEZER", "Deezer"), ("TIDAL", "Tidal"), ("APPLE_MUSIC", "Apple Music"),
+        ("SPOTIFY", "Spotify"), ("DEEZER", "Deezer"), ("TIDAL", "Tidal"), ("APPLE_MUSIC", "Apple Music"),
     ];
 
     private static readonly (string Name, string Label)[] Moods =
@@ -97,7 +97,7 @@ public sealed partial class MainWindow
     private static readonly (string Name, string Label)[] Modes =
     [
         ("HYBRID", "Hybrid"), ("SOUNDCLOUD", "SoundCloud"), ("YOUTUBE_MUSIC", "YouTube Music"), ("YOUTUBE_VIDEO", "YouTube Videos"),
-        ("BANDCAMP", "Bandcamp"), ("SPOTIFY", "Spotify"), ("VK", "VK Music"), ("DEEZER", "Deezer"), ("TIDAL", "Tidal"), ("APPLE_MUSIC", "Apple Music"),
+        ("BANDCAMP", "Bandcamp"), ("SPOTIFY", "Spotify"), ("DEEZER", "Deezer"), ("TIDAL", "Tidal"), ("APPLE_MUSIC", "Apple Music"),
     ];
 
     // The boxes outlive their pages' redraws, so what is being typed keeps its place and the keyboard.
@@ -135,8 +135,8 @@ public sealed partial class MainWindow
         searchBox.PlaceholderText = kind switch
         {
             "PLAYLISTS" => "A playlist's name or a mood: “lofi”, “gym”, “90s hits”, or !ytm, !sc for one service",
-            "ARTISTS" => "An artist's name, on every service or with !ytm, !sc, !sp, !bc, !vk, !am, !dz, !td for one",
-            _ => "Artists, songs, albums and playlists, or !ytm, !sc, !sp, !bc, !vk, !am, !dz, !td for one service",
+            "ARTISTS" => "An artist's name, on every service or with !ytm, !sc, !sp, !bc, !am, !dz, !td for one",
+            _ => "Artists, songs, albums and playlists, or !ytm, !sc, !sp, !bc, !am, !dz, !td for one service",
         };
         // What was searched is Noctorium's: the box takes its words when they come from elsewhere (the phone, the web page).
         if (searchBox.Text.Length == 0 && found.Query.Length > 0)

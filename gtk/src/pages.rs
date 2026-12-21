@@ -9,13 +9,12 @@ use noctorium_client::track_json;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-const FILTERS: [(&str, &str); 9] = [
+const FILTERS: [(&str, &str); 8] = [
     ("all", "All"),
     ("youtube_music", "YouTube Music"),
     ("soundcloud", "SoundCloud"),
     ("bandcamp", "Bandcamp"),
     ("spotify", "Spotify"),
-    ("vk", "VK Music"),
     ("deezer", "Deezer"),
     ("tidal", "Tidal"),
     ("apple_music", "Apple Music"),
@@ -214,7 +213,7 @@ impl App {
         let page = page_box();
         page.append(&label("Search", "title-1"));
         page.append(&self.entry(
-            "Artists, songs, albums and playlists, or !ytm, !sc, !sp, !bc, !vk, !am, !dz, !td for one service",
+            "Artists, songs, albums and playlists, or !ytm, !sc, !sp, !bc, !am, !dz, !td for one service",
             &search.query,
             "search",
             "query",
@@ -261,7 +260,7 @@ impl App {
         let said = self.state.borrow().raw.get("link").and_then(|l| l["message"].as_str().map(str::to_string));
         let page = page_box();
         page.append(&label("Paste a link", "title-1"));
-        let about = label("A song, an album or a playlist from YouTube Music, YouTube, SoundCloud, Bandcamp, Spotify, VK, Apple Music, Deezer or Tidal. It plays as soon as it is pasted.", "subtle");
+        let about = label("A song, an album or a playlist from YouTube Music, YouTube, SoundCloud, Bandcamp, Spotify, Apple Music, Deezer or Tidal. It plays as soon as it is pasted.", "subtle");
         about.set_wrap(true);
         page.append(&about);
         page.append(&self.entry("https://music.youtube.com/watch?v=…", "", "openLink", "text"));
@@ -763,7 +762,6 @@ pub fn provider_name(provider: &str) -> &str {
         "SOUNDCLOUD" => "SoundCloud",
         "SPOTIFY" => "Spotify",
         "BANDCAMP" => "Bandcamp",
-        "VK" => "VK Music",
         "APPLE_MUSIC" => "Apple Music",
         "DEEZER" => "Deezer",
         "TIDAL" => "Tidal",

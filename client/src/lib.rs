@@ -279,7 +279,6 @@ pub fn like_key(provider: &str, id: &str) -> Option<String> {
         "SOUNDCLOUD" => "sc",
         "SPOTIFY" => "spotify",
         "BANDCAMP" => "bc",
-        "VK" => "vk",
         "APPLE_MUSIC" => "am",
         "DEEZER" => "dz",
         "TIDAL" => "td",

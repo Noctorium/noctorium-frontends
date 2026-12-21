@@ -10,13 +10,12 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use wasm_bindgen::JsValue;
 
-const FILTERS: [(&str, &str); 9] = [
+const FILTERS: [(&str, &str); 8] = [
     ("all", "All"),
     ("youtube_music", "YouTube Music"),
     ("soundcloud", "SoundCloud"),
     ("bandcamp", "Bandcamp"),
     ("spotify", "Spotify"),
-    ("vk", "VK Music"),
     ("deezer", "Deezer"),
     ("tidal", "Tidal"),
     ("apple_music", "Apple Music"),
@@ -46,7 +45,6 @@ pub fn provider_name(provider: &str) -> &str {
         "SOUNDCLOUD" => "SoundCloud",
         "SPOTIFY" => "Spotify",
         "BANDCAMP" => "Bandcamp",
-        "VK" => "VK Music",
         "APPLE_MUSIC" => "Apple Music",
         "DEEZER" => "Deezer",
         "TIDAL" => "Tidal",
@@ -424,7 +422,7 @@ fn search(ctx: Ctx) -> AnyView {
     view! {
         <div class="page">
             <h1>"Search"</h1>
-            {entry(ctx, "Artists, songs, albums and playlists, or !ytm, !sc, !sp, !bc, !vk, !am, !dz, !td for one service", query, "search", "query")}
+            {entry(ctx, "Artists, songs, albums and playlists, or !ytm, !sc, !sp, !bc, !am, !dz, !td for one service", query, "search", "query")}
             {results}
         </div>
     }
@@ -439,7 +437,7 @@ fn link(ctx: Ctx) -> AnyView {
     view! {
         <div class="page">
             <h1>"Paste a link"</h1>
-            <p class="subtle">"A song, an album or a playlist from YouTube Music, YouTube, SoundCloud, Bandcamp, Spotify, VK, Apple Music, Deezer or Tidal. It plays as soon as it is pasted."</p>
+            <p class="subtle">"A song, an album or a playlist from YouTube Music, YouTube, SoundCloud, Bandcamp, Spotify, Apple Music, Deezer or Tidal. It plays as soon as it is pasted."</p>
             {entry(ctx, "https://music.youtube.com/watch?v=…", String::new(), "openLink", "text")}
             {said}
         </div>

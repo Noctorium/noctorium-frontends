@@ -6,7 +6,7 @@ connection, through the [noctorium-client](https://github.com/Noctorium/noctoriu
 it has nothing of its own: no player, no services, no storage.
 
 > Noctorium is an independent third-party client. It is not affiliated with Google, YouTube, SoundCloud,
-> Spotify, Bandcamp, VK, Apple, Deezer, TIDAL, Last.fm, ListenBrainz or Discord.
+> Spotify, Bandcamp, Apple, Deezer, TIDAL, Last.fm, ListenBrainz or Discord.
 
 ## Opening it
 
