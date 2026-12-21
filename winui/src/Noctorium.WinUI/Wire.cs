@@ -107,6 +107,8 @@ public sealed class Queue
     public string? SuggestionsFrom { get; set; }
     public bool HasNext { get; set; }
     public string Autoplay { get; set; } = "";
+    /// <summary>The radio playing, as "Focus radio": which mood chip on Home is on.</summary>
+    public string? Radio { get; set; }
 }
 
 public sealed class Section

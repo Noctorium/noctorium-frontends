@@ -59,6 +59,9 @@ public sealed partial class MainWindow
         ("SPOTIFY", "Spotify"), ("VK", "VK Music"), ("DEEZER", "Deezer"), ("TIDAL", "Tidal"), ("APPLE_MUSIC", "Apple Music"),
     ];
 
+    private static readonly (string Name, string Label)[] Moods =
+        [("FOCUS", "Focus"), ("GYM", "Gym"), ("CHILL", "Chill"), ("PARTY", "Party"), ("SLEEP", "Sleep"), ("SAD", "Sad"), ("HAPPY", "Happy")];
+
     private UIElement HomePage()
     {
         var home = state.Home;
@@ -69,6 +72,8 @@ public sealed partial class MainWindow
         page.Children.Add(Top(State.Greeting(DateTime.Now.Hour), buttons.ToArray()));
         var filter = home.Filter.Length == 0 ? "all" : home.Filter;
         page.Children.Add(Wrap(Filters.Select(f => (UIElement)Chip(f.Label, filter.Equals(f.Name, StringComparison.OrdinalIgnoreCase), () => Send("filter", new { filter = f.Name })))));
+        // Mood radio, as Home has it in the app.
+        page.Children.Add(Wrap(Moods.Select(m => (UIElement)Chip(m.Label, state.Queue.Radio == $"{m.Label} radio", () => Send("moodRadio", new { mood = m.Name })))).Also(w => ((FrameworkElement)w).Margin = new Thickness(0, 8, 0, 0)));
         if (home.Error is { } error) page.Children.Add(Words(error, 14, look.Accent, lines: 3).Also(t => t.Margin = new Thickness(0, 14, 0, 0)));
         if (home.Pinned.Count > 0) page.Children.Add(Shelf("Pinned", "Kept here by you", home.Pinned.Select(t => (UIElement)TrackCard(t, home.Pinned, "home"))));
         if (home.Recent.Count > 0) page.Children.Add(Shelf("Jump back in", "Where you left off", home.Recent.Select(t => (UIElement)TrackCard(t, home.Recent, "home"))));

@@ -47,13 +47,16 @@ const FILTERS: [(&str, &str); 9] = [
     ("APPLE_MUSIC", "Apple Music"),
 ];
 
+const MOODS: [(&str, &str); 7] =
+    [("FOCUS", "Focus"), ("GYM", "Gym"), ("CHILL", "Chill"), ("PARTY", "Party"), ("SLEEP", "Sleep"), ("SAD", "Sad"), ("HAPPY", "Happy")];
+
 /// "Good morning" and so on, by this computer's clock, as `greeting()`.
 pub fn greeting(hour: u32) -> &'static str {
     match hour {
         5..=11 => "Good morning",
-        12..=16 => "Good afternoon",
-        17..=21 => "Good evening",
-        _ => "Good night",
+        12..=17 => "Good afternoon",
+        18..=22 => "Good evening",
+        _ => "Still up",
     }
 }
 
@@ -85,6 +88,17 @@ fn home(ui: &mut Ui, view: &mut View, state: &State) {
         for (name, label) in FILTERS {
             if chip(ui, &look, label, filter.eq_ignore_ascii_case(name)).clicked() {
                 view.send("filter", json!({ "filter": name }));
+            }
+        }
+    });
+    // Mood radio, as Home has it in the app: the chip of the radio playing now is the chosen one.
+    ui.add_space(8.0);
+    let radio = state.queue.radio.as_deref().unwrap_or_default();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        for (id, title) in MOODS {
+            if chip(ui, &look, title, radio == format!("{title} radio")).clicked() {
+                view.send("moodRadio", json!({ "mood": id }));
             }
         }
     });
@@ -1192,6 +1206,7 @@ mod tests {
         assert_eq!(services_line(&["A", "B", "C"]), "A, B and C");
         assert_eq!(title_case("TWO_TONE"), "Two tone");
         assert_eq!(greeting(8), "Good morning");
-        assert_eq!(greeting(23), "Good night");
+        assert_eq!(greeting(22), "Good evening");
+        assert_eq!(greeting(23), "Still up");
     }
 }

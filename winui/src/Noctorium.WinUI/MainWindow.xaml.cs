@@ -141,7 +141,7 @@ public sealed partial class MainWindow : Window
                 UpdateBar();
                 var now = (state.Current?.Key, state.Playback.Status);
                 // A new song lights another row; Now playing and the queue redraw for it, and for the queue itself.
-                var redraw = now.Item1 != playing.Item1 || (part == "queue" && screen is Screen.Queue or Screen.NowPlaying)
+                var redraw = now.Item1 != playing.Item1 || (part == "queue" && screen is Screen.Queue or Screen.NowPlaying or Screen.Home)
                     || (now.Item2 != playing.Item2 && screen == Screen.NowPlaying);
                 playing = now;
                 if (redraw) Redraw(page: true);
