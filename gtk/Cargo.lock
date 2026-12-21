@@ -698,7 +698,7 @@ dependencies = [
 
 [[package]]
 name = "noctorium-gtk"
-version = "0.73.0"
+version = "0.74.0"
 dependencies = [
  "gtk4",
  "noctorium-client",
