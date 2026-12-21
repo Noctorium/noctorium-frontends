@@ -19,8 +19,8 @@ use wasm_bindgen::prelude::*;
 extern "C" {
     #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "core"], catch)]
     async fn invoke(command: &str, args: JsValue) -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "event"])]
-    async fn listen(event: &str, handler: &Closure<dyn FnMut(JsValue)>) -> JsValue;
+    #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "event"], catch)]
+    async fn listen(event: &str, handler: &Closure<dyn FnMut(JsValue)>) -> Result<JsValue, JsValue>;
 }
 
 /// The screens, as the app's Destination has them.
@@ -284,7 +284,8 @@ fn App() -> impl IntoView {
             let text = js_sys::Reflect::get(&event, &"payload".into()).ok().and_then(|p| p.as_string()).unwrap_or_default();
             ctx.hear(&text);
         });
-        listen("noctorium", &handler).await;
+        // Refused only if the window lacks core:event (src-tauri/capabilities): hello still shows what came so far.
+        let _ = listen("noctorium", &handler).await;
         // Kept for as long as the window is open.
         handler.forget();
         ctx.hello().await;

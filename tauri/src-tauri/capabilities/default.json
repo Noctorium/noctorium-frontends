@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window's screens: Tauri's core, so they can listen for the parts Noctorium sends.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
