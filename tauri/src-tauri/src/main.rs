@@ -82,10 +82,11 @@ fn set_icon(window: &tauri::WebviewWindow, style: &str) {
 fn connect_to(app: &AppHandle, address: String) {
     let link = app.state::<Link>();
     let teller = app.clone();
-    let client = Client::connect(&address, move |news| tell(&teller, news));
+    // Cleared before connecting: Noctorium sends every part at once, and clearing after could drop them before `hello`.
     link.parts.lock().unwrap().clear();
     *link.problem.lock().unwrap() = None;
-    *link.address.lock().unwrap() = Some(address);
+    *link.address.lock().unwrap() = Some(address.clone());
+    let client = Client::connect(&address, move |news| tell(&teller, news));
     *link.client.lock().unwrap() = Some(client);
 }
 

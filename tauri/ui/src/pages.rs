@@ -217,9 +217,14 @@ pub fn rail(ctx: Ctx) -> impl IntoView {
             })
             .collect_view()
     };
+    // The App icon setting: the winged one for CLASSIC, the new drawing otherwise.
+    let mark = move || {
+        ctx.watch("settings");
+        if ctx.s(|s| s.settings.app_icon_style == "CLASSIC") { "noctorium-classic.png" } else { "noctorium.png" }
+    };
     view! {
         <nav class="sidebar" aria-label="Noctorium">
-            <div class="brand"><img src="noctorium.png" alt="" width="28" height="28"/><span>"Noctorium"</span></div>
+            <div class="brand"><img src=mark alt="" width="28" height="28"/><span>"Noctorium"</span></div>
             {nav(Page::Home, "Home", "home")}
             {nav(Page::Search, "Search", "search")}
             {nav(Page::Link, "Paste link", "link")}
