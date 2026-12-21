@@ -7,7 +7,7 @@
     <RootNamespace>Noctorium.WinUI</RootNamespace>
     <AssemblyName>noctorium-winui</AssemblyName>
     <Product>Noctorium WinUI</Product>
-    <Version>0.74.0</Version>
+    <Version>0.74.1</Version>
     <ApplicationIcon>Assets\noctorium.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x64;ARM64</Platforms>

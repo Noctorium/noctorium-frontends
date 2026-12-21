@@ -1,6 +1,6 @@
 [package]
 name = "noctorium-tauri"
-version = "0.74.0"
+version = "0.74.1"
 edition = "2021"
 description = "A front-end of Noctorium: its screens written in Rust (Leptos) in a Tauri window, opened from Noctorium's Settings › Front end."
 license = "GPL-3.0-only"
