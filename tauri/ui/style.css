@@ -3,6 +3,10 @@
 html, body { height: 100%; margin: 0; background: #000; }
 /* Dark scrollbars and form controls, as Noctorium's own window. */
 html { color-scheme: dark; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text, #fff) 18%, transparent); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-button { display: none; }
 body { font: 14px/1.35 "Inter", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; border: none; background: none; padding: 0; text-align: left; }

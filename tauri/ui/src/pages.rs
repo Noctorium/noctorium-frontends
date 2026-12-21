@@ -203,19 +203,30 @@ pub fn rail(ctx: Ctx) -> impl IntoView {
     };
     let playlists = move || {
         ctx.watch("library");
+        // Noctorium's own playlists first, then the services' (pinned, then liked), as the app's sidebar has them.
+        let local: Vec<AnyView> = ctx.s(|s| s.library.local.clone()).into_iter().map(|p| {
+            let art = p.artwork_url.clone().or_else(|| p.tracks.first().and_then(|t| t.artwork_url.clone()));
+            let id = p.id.clone();
+            view! {
+                <button class="nav" on:click=move |_| ctx.open_local(&id)>
+                    {cover(ctx, art.as_deref(), 26, false)}
+                    <span>{p.title}</span>
+                </button>
+            }
+            .into_any()
+        }).collect();
         let lists: Vec<Playlist> = ctx.s(|s| s.sidebar_playlists().into_iter().cloned().collect());
-        lists
-            .into_iter()
-            .map(|p| {
-                let key = p.key.clone();
-                view! {
-                    <button class="nav" on:click=move |_| ctx.open_playlist(&key)>
-                        {cover(ctx, p.artwork_url.as_deref(), 26, false)}
-                        <span>{p.title}</span>
-                    </button>
-                }
-            })
-            .collect_view()
+        let services = lists.into_iter().map(|p| {
+            let key = p.key.clone();
+            view! {
+                <button class="nav" on:click=move |_| ctx.open_playlist(&key)>
+                    {cover(ctx, p.artwork_url.as_deref(), 26, false)}
+                    <span>{p.title}</span>
+                </button>
+            }
+            .into_any()
+        });
+        local.into_iter().chain(services).collect_view()
     };
     // The App icon setting: the winged one for CLASSIC, the new drawing otherwise.
     let mark = move || {
@@ -353,8 +364,9 @@ fn home(ctx: Ctx) -> AnyView {
         let empty = (home.sections.is_empty() && home.recent.is_empty())
             .then(|| if home.loading { spinner() } else { message("Nothing here yet. Play something, or sign in to a service in Noctorium.") });
         view! {
-            <div class="head"><h1>{greeting(hour)}</h1><div class="chips">{filters}</div></div>
-            <div class="chips">{moods}</div>
+            <div class="head"><h1>{greeting(hour)}</h1></div>
+            <div class="chips wrap">{filters}</div>
+            <div class="chips wrap">{moods}</div>
             {shelves}
             {home.error.map(|e| view! { <p class="subtle">{e}</p> })}
             {empty}
