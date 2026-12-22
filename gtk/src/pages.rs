@@ -135,7 +135,7 @@ impl App {
             .vscrollbar_policy(gtk::PolicyType::Never)
             .hscrollbar_policy(gtk::PolicyType::Automatic)
             .child(&row)
-            .min_content_height(232)
+            .min_content_height(252)
             .propagate_natural_height(true)
             .build();
         shelf.append(&sideways);
@@ -324,7 +324,7 @@ impl App {
         head.append(&words);
         let name = gtk::Entry::builder().placeholder_text("The playlist's name").build();
         let naming = gtk::Popover::builder().child(&name).build();
-        let new = gtk::MenuButton::builder().label("New playlist").popover(&naming).valign(gtk::Align::Center).build();
+        let new = gtk::MenuButton::builder().label("New playlist").css_classes(["accented"]).popover(&naming).valign(gtk::Align::Center).build();
         let (app, over) = (self.clone(), naming.downgrade());
         name.connect_activate(move |name| {
             let title = name.text().trim().to_string();

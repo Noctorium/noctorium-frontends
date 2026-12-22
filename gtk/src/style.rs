@@ -49,6 +49,7 @@ label {{ color: inherit; }}
 .round.big {{ background: {accent}; color: {on_accent}; min-width: 40px; min-height: 40px; }}
 .button {{ background-image: none; background: {card}; color: {text}; border: none; box-shadow: none; border-radius: 10px; padding: 6px 14px; }}
 .button.accent {{ background: {accent}; color: {on_accent}; }}
+.accented > button {{ background-image: none; background: {accent}; color: {on_accent}; border: none; box-shadow: none; border-radius: 10px; padding: 6px 14px; }}
 entry {{ background: {card}; color: {text}; border-radius: 16px; padding: 8px 14px; border: 1px solid alpha({text}, 0.08); box-shadow: none; }}
 scale trough {{ background: alpha({text}, 0.15); min-height: 4px; }}
 scale highlight {{ background: {accent}; border-color: {accent}; }}
