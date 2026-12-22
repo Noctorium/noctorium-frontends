@@ -31,10 +31,41 @@ jobs:
       - name: GTK 4
         run: |
           for try in 1 2 3 4 5 6; do
-            sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libgtk-4-dev desktop-file-utils && break
+            sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libgtk-4-dev desktop-file-utils xvfb imagemagick python3-websockets fonts-inter adwaita-icon-theme && break
             if [ "$try" = 6 ]; then exit 1; fi
             sleep 60
           done
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: desktop-file-validate data/app.noctorium.gtk.desktop
+
+      # Every page as it looks, against a made-up library: nobody here opens GTK otherwise.
+      - uses: actions/checkout@v4
+        with:
+          repository: Noctorium/Noctorium-Base
+          path: base
+          sparse-checkout: web/fixtures
+      - name: Pictures of every page
+        env:
+          NOCTORIUM_ADDRESS: http://127.0.0.1:7399/?key=k
+          GSK_RENDERER: cairo
+        run: |
+          mkdir -p shots
+          /usr/bin/python3 ../client/tests/noctorium.py ../base/web/fixtures 7399 > shots/commands.txt 2>&1 &
+          sleep 2
+          cargo build
+          cat > shots/take.sh <<'EOF'
+          for page in Home Search Link Library Downloads NowPlaying Queue Connect Settings; do
+            NOCTORIUM_PAGE=$page target/debug/noctorium-gtk & app=$!
+            sleep 6
+            import -window root "shots/$page.png"
+            kill $app; wait $app || true
+          done
+          EOF
+          xvfb-run -a -s "-screen 0 1280x820x24" dbus-run-session -- bash shots/take.sh
+          test "$(ls shots/*.png | wc -l)" = 9
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gtk-pictures
+          path: gtk/shots

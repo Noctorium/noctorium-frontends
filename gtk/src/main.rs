@@ -39,6 +39,13 @@ pub enum Page {
     Settings,
 }
 
+impl Page {
+    fn named(name: &str) -> Option<Page> {
+        use Page::*;
+        [Home, Search, Link, Library, Downloads, NowPlaying, Queue, Connect, Settings].into_iter().find(|p| format!("{p:?}") == name)
+    }
+}
+
 /// What the playlist page shows.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Open {
@@ -288,6 +295,11 @@ impl App {
         root.append(&body);
         root.append(&app.lay_out_bar());
         window.set_child(Some(&root));
+        // For the pictures CI takes, which have nobody to press the sidebar.
+        if let Some(page) = std::env::var("NOCTORIUM_PAGE").ok().and_then(|p| Page::named(&p)) {
+            app.page.set(page);
+            app.lyrics_tab.set(page == Page::NowPlaying);
+        }
         app.draw();
         let pump = app.clone();
         glib::timeout_add_local(Duration::from_millis(30), move || {
