@@ -162,7 +162,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Which part each page draws, so that the others leave it be.</summary>
     private static bool Shows(Screen screen, string part) => (screen, part) switch
     {
-        (Screen.Home, "home") or (Screen.Search, "search") or (Screen.Link, "link") or (Screen.Library, "library")
+        (Screen.Home, "home") or (Screen.Home, "account") or (Screen.Search, "search") or (Screen.Link, "link") or (Screen.Library, "library")
             or (Screen.Downloads, "downloads") or (Screen.NowPlaying, "lyrics") or (Screen.Connect, "connect")
             or (Screen.Settings, "settings") => true,
         _ => false,

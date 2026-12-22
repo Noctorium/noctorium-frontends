@@ -153,7 +153,13 @@ impl App {
         for (id, title) in FILTERS {
             filters.append(&self.chip_sending(title, filter.eq_ignore_ascii_case(id), "filter", json!({ "filter": id })));
         }
+        filters.set_hexpand(true);
         head.append(&filters);
+        // The year in review, through December as the app has it.
+        if glib::DateTime::now_local().is_ok_and(|t| t.month() == 12) {
+            head.append(&self.chip_sending("Your year", false, "showWindow", json!({ "page": "year" })));
+        }
+        head.append(&self.account());
         page.append(&head);
         let moods = chips();
         for (id, title) in MOODS {
@@ -183,6 +189,30 @@ impl App {
             page.append(&if home.loading { gtk::Spinner::builder().spinning(true).build().upcast() } else { message("Nothing here yet. Play something, or sign in to a service in Noctorium.") });
         }
         scrolled(&page).upcast()
+    }
+
+    /// The account's picture, which opens a choice of what Noctorium's own window shows of it.
+    fn account(self: &Rc<Self>) -> gtk::MenuButton {
+        let button = gtk::MenuButton::builder().has_frame(false).valign(gtk::Align::Center).tooltip_text("Your account").build();
+        match self.state.borrow().account_picture() {
+            Some(picture) => button.set_child(Some(&self.cover(Some(picture), 36, true))),
+            None => button.set_icon_name("avatar-default-symbolic"),
+        }
+        let choices = vbox(2);
+        let popover = gtk::Popover::builder().child(&choices).build();
+        for (text, page) in [("Account", "account"), ("Year in review", "year")] {
+            let choice = gtk::Button::builder().label(text).has_frame(false).build();
+            let (app, popover) = (self.clone(), popover.downgrade());
+            choice.connect_clicked(move |_| {
+                if let Some(popover) = popover.upgrade() {
+                    popover.popdown();
+                }
+                app.send("showWindow", json!({ "page": page }));
+            });
+            choices.append(&choice);
+        }
+        button.set_popover(Some(&popover));
+        button
     }
 
     /// An entry that sends `kind` with its text in `field`, focused again after a redraw it caused.
@@ -576,6 +606,7 @@ impl App {
         }
         panel.append(&tabs);
         let body = vbox(6);
+        let mut sung = Vec::new();
         if lyrics_tab {
             let ours = lyrics.track_key.as_deref().is_some_and(|k| k.split('|').next() == Some(track.key.as_str()));
             let source = lyrics
@@ -584,18 +615,13 @@ impl App {
                 .find(|s| Some(&s.provider) == lyrics.selected.as_ref() && !s.lines.is_empty())
                 .or_else(|| lyrics.sources.iter().find(|s| !s.lines.is_empty()));
             match source.filter(|_| ours) {
-                // shortcut: the sung line is lit when Now playing is drawn, not moved along as it plays; follow the
-                // position in tick() if a synced highlight is wanted.
                 Some(source) => {
-                    let at = self.state.borrow().position_ms();
-                    let now = source.lines.iter().rposition(|l| l.start_ms.is_some_and(|s| s <= at));
-                    for (i, line) in source.lines.iter().enumerate() {
+                    // Lit and followed by tick(), as the song plays.
+                    for line in &source.lines {
                         let words = label(&line.text, "lyric");
                         words.set_wrap(true);
-                        if Some(i) == now {
-                            words.add_css_class("now");
-                        }
                         body.append(&words);
+                        sung.push((line.start_ms, words));
                     }
                     if let Some(by) = &source.attribution {
                         body.append(&label(by, "subtle"));
@@ -626,7 +652,11 @@ impl App {
                 body.append(&message("The queue is empty"));
             }
         }
-        panel.append(&scrolled(&body));
+        let scroll = scrolled(&body);
+        panel.append(&scroll);
+        if !sung.is_empty() {
+            *self.sung.borrow_mut() = Some(crate::Sung { lines: sung, now: None, body, scroll });
+        }
         page.append(&panel);
         page.upcast()
     }

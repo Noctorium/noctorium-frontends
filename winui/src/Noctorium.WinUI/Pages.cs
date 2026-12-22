@@ -62,6 +62,25 @@ public sealed partial class MainWindow
     private static readonly (string Name, string Label)[] Moods =
         [("FOCUS", "Focus"), ("GYM", "Gym"), ("CHILL", "Chill"), ("PARTY", "Party"), ("SLEEP", "Sleep"), ("SAD", "Sad"), ("HAPPY", "Happy")];
 
+    /// <summary>The account's picture, which opens a choice of what Noctorium's own window shows of it.</summary>
+    private Button AccountPicture()
+    {
+        string? picture = null;
+        if (state.Raw.TryGetValue("account", out var account) && account.TryGetProperty("signedIn", out var signedIn) && signedIn.ValueKind == JsonValueKind.True
+            && account.TryGetProperty("avatar", out var avatar)) picture = avatar.GetString();
+        var menu = new MenuFlyout();
+        foreach (var (text, page, glyph) in new[] { ("Account", "account", Glyph.Person), ("Year in review", "year", Glyph.Music) })
+        {
+            var item = new MenuFlyoutItem { Text = text, Icon = Icon(glyph) };
+            item.Click += (_, _) => Send("showWindow", new { page });
+            menu.Items.Add(item);
+        }
+        var button = Plain(Cover(picture, 36, round: true), () => { }, new Thickness(0));
+        button.CornerRadius = new CornerRadius(18);
+        button.Flyout = menu;
+        return Named(button, "Your account");
+    }
+
     private UIElement HomePage()
     {
         var home = state.Home;
@@ -69,6 +88,10 @@ public sealed partial class MainWindow
         var buttons = new List<UIElement> { IconButton(Glyph.Refresh, "Refresh", () => Send("refreshHome")) };
         if (!state.Raw.TryGetValue("settings", out var s) || !s.TryGetProperty("settingsButton", out var place) || place.GetString() != "toolbar")
             buttons.Add(IconButton(Glyph.Settings, "Settings", () => Go(Screen.Settings)));
+        // The year in review, through December as the app has it.
+        if (DateTime.Now.Month == 12)
+            buttons.Add(Chip("Your year", false, () => Send("showWindow", new { page = "year" })));
+        buttons.Add(AccountPicture());
         page.Children.Add(Top(State.Greeting(DateTime.Now.Hour), buttons.ToArray()));
         var filter = home.Filter.Length == 0 ? "all" : home.Filter;
         page.Children.Add(Wrap(Filters.Select(f => (UIElement)Chip(f.Label, filter.Equals(f.Name, StringComparison.OrdinalIgnoreCase), () => Send("filter", new { filter = f.Name })))));

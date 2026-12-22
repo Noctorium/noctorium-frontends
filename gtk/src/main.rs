@@ -80,6 +80,36 @@ pub struct App {
     drawn_song: RefCell<String>,
     /// The song lyrics were last asked for.
     pub asked_lyrics: RefCell<String>,
+    /// The lyrics on the page, for tick() to light the line being sung.
+    pub sung: RefCell<Option<Sung>>,
+}
+
+/// Lyrics as drawn: each line's start and label, and which one is lit.
+pub struct Sung {
+    pub lines: Vec<(Option<u64>, gtk::Label)>,
+    pub now: Option<usize>,
+    pub body: gtk::Box,
+    pub scroll: gtk::ScrolledWindow,
+}
+
+impl Sung {
+    /// Lights the line sung at `at` and brings it to the middle.
+    fn follow(&mut self, at: u64) {
+        let now = self.lines.iter().rposition(|(start, _)| start.is_some_and(|s| s <= at));
+        if now == self.now {
+            return;
+        }
+        if let Some((_, was)) = self.now.and_then(|i| self.lines.get(i)) {
+            was.remove_css_class("now");
+        }
+        self.now = now;
+        let Some((_, line)) = now.and_then(|i| self.lines.get(i)) else { return };
+        line.add_css_class("now");
+        if let Some(place) = line.compute_bounds(&self.body) {
+            let view = self.scroll.vadjustment();
+            view.set_value(place.y() as f64 + place.height() as f64 / 2.0 - view.page_size() / 2.0);
+        }
+    }
 }
 
 fn main() -> glib::ExitCode {
@@ -243,6 +273,7 @@ impl App {
             notice_id: Rc::new(Cell::new(0)),
             drawn_song: RefCell::default(),
             asked_lyrics: RefCell::default(),
+            sung: RefCell::default(),
         });
         let body = hbox(0);
         body.append(&app.rail());
@@ -264,7 +295,7 @@ impl App {
             glib::ControlFlow::Continue
         });
         let tick = app.clone();
-        glib::timeout_add_local(Duration::from_millis(500), move || {
+        glib::timeout_add_local(Duration::from_millis(250), move || {
             tick.tick();
             glib::ControlFlow::Continue
         });
@@ -350,7 +381,7 @@ impl App {
         }
         self.update_bar();
         let redraw = match self.page.get() {
-            Page::Home => has("home"),
+            Page::Home => has("home") || has("account"),
             Page::Search => has("search"),
             Page::Link => has("link"),
             Page::Library | Page::Playlist => has("library"),
@@ -373,6 +404,7 @@ impl App {
 
     /// Draws the page shown, afresh.
     pub fn draw(self: &Rc<Self>) {
+        *self.sung.borrow_mut() = None;
         while let Some(child) = self.content.first_child() {
             self.content.remove(&child);
         }
@@ -605,6 +637,9 @@ impl App {
         let state = self.state.borrow();
         let length = state.playback.duration_ms;
         let at = state.position_ms();
+        if let Some(sung) = self.sung.borrow_mut().as_mut() {
+            sung.follow(at);
+        }
         self.bar.seek.set_range(0.0, length.max(1) as f64);
         self.bar.seek.set_value(at as f64);
         self.bar.at.set_text(&if length > 0 { time(at) } else { "–:––".into() });

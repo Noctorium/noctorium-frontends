@@ -210,6 +210,12 @@ fn read<T: DeserializeOwned + Default>(data: &Value) -> T {
 }
 
 impl State {
+    /// The picture of the Noctorium account signed in, if it has one.
+    pub fn account_picture(&self) -> Option<&str> {
+        let account = self.raw.get("account")?;
+        account["avatar"].as_str().filter(|a| !a.is_empty() && account["signedIn"].as_bool() == Some(true))
+    }
+
     /// Takes in what Noctorium said. True when it changed anything to draw.
     pub fn apply(&mut self, news: &News) -> bool {
         match news {

@@ -54,7 +54,7 @@ pub enum Start {
 }
 
 /// What each part's counter is called; a view that `watch`es one is drawn again when that part comes.
-const PARTS: [&str; 12] = ["playback", "queue", "home", "search", "library", "likes", "lyrics", "settings", "downloads", "connect", "link", "connection"];
+const PARTS: [&str; 13] = ["playback", "queue", "home", "search", "library", "likes", "lyrics", "settings", "downloads", "connect", "link", "account", "connection"];
 
 /// Everything the screens share. Copy: every field is a handle.
 #[derive(Clone, Copy)]

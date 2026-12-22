@@ -371,7 +371,12 @@ fn home(ctx: Ctx) -> AnyView {
         let empty = (home.sections.is_empty() && home.recent.is_empty())
             .then(|| if home.loading { spinner() } else { message("Nothing here yet. Play something, or sign in to a service in Noctorium.") });
         view! {
-            <div class="head"><h1>{greeting(hour)}</h1></div>
+            <div class="head">
+                <h1 class="grow">{greeting(hour)}</h1>
+                // The year in review, through December as the app has it.
+                {(js_sys::Date::new_0().get_month() == 11).then(|| view! { <button class="chip" on:click=move |_| ctx.send("showWindow", json!({ "page": "year" }))>"Your year"</button> })}
+                {account(ctx)}
+            </div>
             <div class="chips wrap">{filters}</div>
             <div class="chips wrap">{moods}</div>
             {shelves}
@@ -380,6 +385,24 @@ fn home(ctx: Ctx) -> AnyView {
         }
     };
     view! { <div class="page">{body}</div> }.into_any()
+}
+
+/// The account's picture, which opens a choice of what Noctorium's own window shows of it.
+fn account(ctx: Ctx) -> AnyView {
+    ctx.watch("account");
+    let picture = ctx.s(|s| s.account_picture().map(str::to_string));
+    let face = if picture.is_some() { cover(ctx, picture.as_deref(), 36, true) } else { icon("person").into_any() };
+    let open = RwSignal::new(false);
+    let entry = move |text: &'static str, page: &'static str| {
+        view! { <button on:click=move |_| { open.set(false); ctx.send("showWindow", json!({ "page": page })); }>{text}</button> }
+    };
+    view! {
+        <div class="menu">
+            <button class="round" title="Your account" aria-label="Your account" on:click=move |_| open.update(|o| *o = !*o)>{face}</button>
+            {move || open.get().then(|| view! { <div class="menu-list">{entry("Account", "account")}{entry("Year in review", "year")}</div> })}
+        </div>
+    }
+    .into_any()
 }
 
 fn search(ctx: Ctx) -> AnyView {

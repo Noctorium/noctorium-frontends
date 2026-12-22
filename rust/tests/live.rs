@@ -218,3 +218,44 @@ fn every_bar_and_layout_against_noctorium() {
     }
     harness.state().command("nowPlayingLayout", serde_json::json!({ "name": was.desktop.now_playing_layout }));
 }
+/// What only shows when asked for: the panel beside a page, the year, a floating bar over a page's foot, and a light theme.
+#[test]
+#[ignore]
+fn what_opens_against_noctorium() {
+    let address = noctorium_client::address(std::env::var("NOCTORIUM_ADDRESS").ok()).expect("NOCTORIUM_ADDRESS");
+    let mut harness = Harness::builder().with_size(vec2(1240.0, 800.0)).wgpu().with_max_steps(200).build_eframe(|cc| {
+        noctorium::app::prepare(&cc.egui_ctx);
+        App::new(cc.egui_ctx.clone(), address)
+    });
+    wait(&mut harness, "Noctorium", |s| s.connected && !s.settings.colours.background.is_empty() && s.current().is_some());
+    let was = harness.state().state().settings;
+    click(&mut harness, "Home");
+    click(&mut harness, "Up next");
+    shot(&mut harness, "open-panel");
+    // The bar's button, under the panel's tab of the same name, puts it away.
+    harness.get_all_by_label("Up next").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    harness.run_steps(3);
+    assert_eq!(harness.get_all_by_label("Up next").count(), 1);
+    click(&mut harness, "Your account");
+    click(&mut harness, "Year in review");
+    assert_eq!(harness.state().page(), Page::Year);
+    shot(&mut harness, "open-year");
+    let theme = harness.state().state().raw["settings"]["theme"].as_str().unwrap_or("NIGHT").to_string();
+    let themes = harness.state().state().raw["settings"]["themes"].as_array().cloned().unwrap_or_default();
+    for (name, page) in [("Day", "Home"), ("Paper", "Now playing")] {
+        let theme = themes.iter().find(|t| t["title"] == name).expect("the theme");
+        harness.state().command("theme", serde_json::json!({ "name": theme["name"] }));
+        click(&mut harness, page);
+        wait(&mut harness, name, |s| s.settings.colours.light);
+        shot(&mut harness, &format!("light-{name}"));
+    }
+    harness.state().command("theme", serde_json::json!({ "name": theme }));
+    harness.state().command("barPosition", serde_json::json!({ "name": "TOP" }));
+    harness.state().command("playerBar", serde_json::json!({ "name": "FLOATING" }));
+    click(&mut harness, "Home");
+    wait(&mut harness, "the bar on top", |s| s.settings.desktop.bar_position == "TOP" && s.settings.player_bar_style == "FLOATING");
+    shot(&mut harness, "open-top");
+    harness.state().command("barPosition", serde_json::json!({ "name": was.desktop.bar_position }));
+    harness.state().command("playerBar", serde_json::json!({ "name": was.player_bar_style }));
+    wait(&mut harness, "all put back", |s| s.settings.player_bar_style == was.player_bar_style && s.settings.desktop.bar_position == was.desktop.bar_position);
+}
