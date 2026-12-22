@@ -1,11 +1,12 @@
 //! The pages, each after its Kotlin desktop counterpart (`NoctoriumApp.kt`, `NowPlayingLayouts.kt`,
 //! `PlaybackQueueUi.kt`, `ConnectTab.kt`, `Downloads.kt`), drawn from Noctorium's state alone.
 
-use crate::app::{icon_button, play_button, Page, View};
+use crate::app::{avatar, icon_button, Page, View};
 use crate::icons::Icon;
 use crate::look::{self, Look};
-use crate::widgets::{self, back, card, chip, cover, empty, playlist_line, primary, secondary, section_heading, shelf, title, track_row};
-use crate::{clock, marks, track_json};
+use crate::now::{self, small_row};
+use crate::widgets::{self, back, card, chip, chip_with, cover, empty, is_artist, page_heading, pill, playlist_line, primary, secondary, section_heading, shelf, title, track_row, Card};
+use crate::{bars, clock, look::corner, marks, year};
 use eframe::egui::{self, vec2, Align, Layout, RichText, Sense, Stroke, Ui};
 use noctorium_client::parts::{LocalPlaylist, Playlist, Track};
 use noctorium_client::State;
@@ -13,7 +14,7 @@ use serde_json::{json, Value};
 
 pub fn show(ui: &mut Ui, view: &mut View, state: &State) {
     match view.page {
-        Page::NowPlaying => now_playing(ui, view, state),
+        Page::NowPlaying => now::now_playing(ui, view, state),
         Page::Queue => queue(ui, view, state),
         page => {
             egui::ScrollArea::vertical().id_salt(page.label()).auto_shrink([false, false]).show(ui, |ui| {
@@ -25,9 +26,10 @@ pub fn show(ui: &mut Ui, view: &mut View, state: &State) {
                     Page::Library => library(ui, view, state),
                     Page::Downloads => downloads(ui, view, state),
                     Page::Connect => connect(ui, view, state),
+                    Page::Year => year::show(ui, view, state),
                     _ => settings(ui, view, state),
                 }
-                ui.add_space(36.0);
+                ui.add_space(36.0 + view.foot);
             });
         }
     }
@@ -71,12 +73,32 @@ fn home(ui: &mut Ui, view: &mut View, state: &State) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(greeting(local_hour())).font(look::bold(32.0)).color(look.text));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if widgets::icon_button_text(ui, &look, "⟳", 36.0, "Refresh").clicked() {
+            let account = avatar(ui, view, state, 36.0);
+            egui::Popup::menu(&account).show(|ui| {
+                for (name, page) in [("Account", "account"), ("Stats", "account")] {
+                    if ui.button(name).clicked() {
+                        view.send("showWindow", json!({ "page": page }));
+                        ui.close();
+                    }
+                }
+                if ui.button("Year in review").clicked() {
+                    view.page = Page::Year;
+                    ui.close();
+                }
+            });
+            ui.add_space(6.0);
+            let on_home = matches!(state.settings.settings_button.as_str(), "" | "home");
+            if on_home && icon_button(ui, &look, Icon::Settings, 40.0, false, "Settings").clicked() {
+                view.page = Page::Settings;
+            }
+            if icon_button(ui, &look, Icon::Refresh, 40.0, false, "Refresh").clicked() {
                 view.send("refreshHome", json!({}));
             }
-            let on_home = state.raw.get("settings").and_then(|s| s["settingsButton"].as_str()).unwrap_or("home") == "home";
-            if on_home && widgets::icon_button_text(ui, &look, "⚙", 36.0, "Settings").clicked() {
-                view.page = Page::Settings;
+            if year::season() {
+                ui.add_space(6.0);
+                if pill(ui, &look, Some(Icon::Insights), "Your year", Some(look.wash(0.3)), look.accent, 34.0).clicked() {
+                    view.page = Page::Year;
+                }
             }
         });
     });
@@ -96,9 +118,13 @@ fn home(ui: &mut Ui, view: &mut View, state: &State) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         for (id, title) in MOODS {
-            if chip(ui, &look, title, radio == format!("{title} radio")).clicked() {
+            if chip_with(ui, &look, Some(Icon::Radio), title, radio == format!("{title} radio"), 32.0).clicked() {
                 view.send("moodRadio", json!({ "mood": id }));
             }
+        }
+        if !radio.is_empty() && MOODS.iter().any(|(_, title)| radio == format!("{title} radio")) {
+            let doing = if state.playback.status == "resolving" { "Starting" } else { "Playing" };
+            ui.label(RichText::new(format!("{doing} {radio}")).font(look::regular(12.0)).color(look.accent));
         }
     });
     ui.add_space(20.0);
@@ -132,10 +158,12 @@ fn home(ui: &mut Ui, view: &mut View, state: &State) {
 fn track_shelf(ui: &mut Ui, view: &mut View, state: &State, id: &str, heading: &str, subtitle: Option<&str>, tracks: &[Track]) {
     let look = view.look;
     section_heading(ui, &look, heading, subtitle);
+    // The badge says which service only where a shelf has more than one.
+    let mixed = tracks.iter().any(|t| t.provider != tracks[0].provider);
     shelf(ui, ("shelf", id), |ui| {
         for track in tracks {
             let art = view.cover(track.artwork_url.as_deref());
-            let response = card(ui, &look, art.as_deref(), &track.title, &track.artist_line, Some(&track.provider), 156.0);
+            let response = card(ui, &look, art.as_deref(), &track.title, &track.artist_line, mixed.then_some(track.provider.as_str()), Card { size: 172.0, song: true, round: false });
             if response.clicked() {
                 view.play(track, tracks, "home");
             }
@@ -147,14 +175,22 @@ fn track_shelf(ui: &mut Ui, view: &mut View, state: &State, id: &str, heading: &
 fn playlist_shelf(ui: &mut Ui, view: &mut View, id: &str, heading: &str, subtitle: Option<&str>, playlists: &[Playlist]) {
     let look = view.look;
     section_heading(ui, &look, heading, subtitle);
+    let mixed = playlists.iter().any(|p| p.provider != playlists[0].provider);
     shelf(ui, ("shelf", id), |ui| {
         for playlist in playlists {
-            let art = view.cover(playlist.artwork_url.as_deref());
-            if card(ui, &look, art.as_deref(), &playlist.title, &playlist_line(playlist), Some(&playlist.provider), 156.0).clicked() {
-                view.open_playlist(&playlist.key);
-            }
+            playlist_card(ui, view, playlist, mixed);
         }
     });
+}
+
+/// A playlist, an album or an artist as a card, which opens it.
+fn playlist_card(ui: &mut Ui, view: &mut View, playlist: &Playlist, badge: bool) {
+    let art = view.cover(playlist.artwork_url.as_deref());
+    let kind = Card { size: 172.0, song: false, round: is_artist(playlist) };
+    let look = view.look;
+    if card(ui, &look, art.as_deref(), &playlist.title, &playlist_line(playlist), badge.then_some(playlist.provider.as_str()), kind).clicked() {
+        view.open_playlist(&playlist.key);
+    }
 }
 
 // ----------------------------------------------------------------------------------------------------- Search
@@ -202,9 +238,10 @@ fn search(ui: &mut Ui, view: &mut View, state: &State) {
         "ARTISTS" => "An artist's name, on every service or with !ytm, !sc, !sp, !bc, !am, !dz, !td for one",
         _ => "Artists, songs, albums and playlists, or !ytm, !sc, !sp, !bc, !am, !dz, !td for one service",
     };
-    let field = egui::Frame::new().fill(look.card).corner_radius(16).inner_margin(egui::Margin::symmetric(14, 10)).stroke(Stroke::new(1.0_f32, look.line)).show(ui, |ui| {
+    let field = egui::Frame::new().fill(look.card).corner_radius(look::radius(16.0)).inner_margin(egui::Margin::symmetric(14, 10)).stroke(Stroke::new(1.0_f32, look.line)).show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("🔍").color(look.subtext));
+            let (glass, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+            bars::icon_at(ui, glass, 20.0, Icon::Search, look.subtext);
             ui.add(egui::TextEdit::singleline(&mut view.search).hint_text(hint).frame(false).desired_width(ui.available_width().min(820.0)))
         })
         .inner
@@ -237,7 +274,15 @@ fn search(ui: &mut Ui, view: &mut View, state: &State) {
     }
     if found.query.trim().is_empty() {
         let name = MODES.iter().find(|(n, _)| *n == mode).map_or("everywhere", |(_, l)| l);
-        empty(ui, &look, &format!("Search {name}"), "Type above: Noctorium searches, and what it finds shows here.");
+        let line = if mode == "HYBRID" { "YouTube Music, YouTube videos, SoundCloud and Bandcamp results appear together." } else { "What Noctorium finds shows here." };
+        ui.add_space(90.0);
+        ui.vertical_centered(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
+            bars::icon_at(ui, rect, 44.0, Icon::Sparkle, look.accent);
+            ui.add_space(6.0);
+            ui.label(RichText::new(format!("Search {name}")).font(look::bold(20.0)).color(look.text));
+            ui.label(RichText::new(line).color(look.subtext));
+        });
         return;
     }
     let mut shelf_lists: Vec<&Playlist> = Vec::new();
@@ -260,15 +305,12 @@ fn search(ui: &mut Ui, view: &mut View, state: &State) {
         if shelf_lists.is_empty() && !found.loading {
             ui.label(RichText::new(if kind == "ARTISTS" { "No artists by that name." } else { "No playlists by that name." }).color(look.subtext));
         } else {
-            ui.label(RichText::new(format!("From {}", services(&shelf_lists))).size(12.0).color(look.subtext));
+            ui.label(RichText::new(format!("From {}", services(&shelf_lists))).font(look::regular(12.0)).color(look.subtext));
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(16.0, 20.0);
                 for p in &shelf_lists {
-                    let art = view.cover(p.artwork_url.as_deref());
-                    if card(ui, &look, art.as_deref(), &p.title, &playlist_line(p), Some(&p.provider), 156.0).clicked() {
-                        view.open_playlist(&p.key);
-                    }
+                    playlist_card(ui, view, p, true);
                 }
             });
         }
@@ -279,10 +321,7 @@ fn search(ui: &mut Ui, view: &mut View, state: &State) {
         section_heading(ui, &look, heading, Some(&format!("From {}", services(&shelf_lists))));
         shelf(ui, "search-shelf", |ui| {
             for p in &shelf_lists {
-                let art = view.cover(p.artwork_url.as_deref());
-                if card(ui, &look, art.as_deref(), &p.title, &playlist_line(p), Some(&p.provider), 156.0).clicked() {
-                    view.open_playlist(&p.key);
-                }
+                playlist_card(ui, view, p, true);
             }
         });
     }
@@ -318,24 +357,58 @@ fn search(ui: &mut Ui, view: &mut View, state: &State) {
 
 // ------------------------------------------------------------------------------------------------- Paste link
 
+/// The box a link goes in, with a button that pastes into it. True once a link is pasted, or Enter pressed on one.
+fn link_box(ui: &mut Ui, view: &mut View, hint: &str) -> bool {
+    let look = view.look;
+    ui.horizontal(|ui| {
+        let width = ui.available_width() - 120.0;
+        let field = egui::Frame::new().corner_radius(look::radius(14.0)).inner_margin(egui::Margin::symmetric(14, 12)).stroke(Stroke::new(1.0_f32, look.ink(0.24))).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                bars::icon_at(ui, rect, 20.0, Icon::Link, look.subtext);
+                ui.add_sized(vec2(width - 62.0, 22.0), egui::TextEdit::singleline(&mut view.link).hint_text(hint).frame(false))
+            })
+            .inner
+        });
+        let typed = field.inner;
+        if pill(ui, &look, None, "Paste", Some(look.wash(0.3)), look.text, 44.0).clicked() {
+            view.link.clear();
+            typed.request_focus();
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        }
+        let pasted = typed.changed() && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+        let entered = typed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        (pasted || entered) && view.link.trim().starts_with("http")
+    })
+    .inner
+}
+
 fn link(ui: &mut Ui, view: &mut View, state: &State) {
     let look = view.look;
-    title(ui, &look, "Paste link");
-    ui.label(RichText::new("A song, a playlist or an album from YouTube, SoundCloud, Spotify, Bandcamp and the rest: Noctorium opens it.").color(look.subtext));
-    ui.add_space(14.0);
-    egui::Frame::new().fill(look.card).corner_radius(16).inner_margin(egui::Margin::symmetric(14, 10)).stroke(Stroke::new(1.0_f32, look.line)).show(ui, |ui| {
-        ui.add(egui::TextEdit::singleline(&mut view.link).hint_text("https://…").frame(false).desired_width(ui.available_width().min(820.0)));
-    });
-    ui.add_space(12.0);
+    ui.add_space(28.0);
+    page_heading(ui, &look, "Paste a link", "A song, an album or a playlist from YouTube Music, YouTube, SoundCloud, Bandcamp, Spotify, Apple Music, Deezer or Tidal. It plays as soon as it is pasted.");
+    ui.add_space(16.0);
+    if link_box(ui, view, "https://music.youtube.com/watch?v=…") {
+        view.send("openLink", json!({ "text": view.link.trim(), "action": "PLAY" }));
+    }
     let text = view.link.trim().to_string();
-    ui.horizontal(|ui| {
-        for (label, action, first) in [("Play", "PLAY", true), ("Add to queue", "QUEUE", false), ("Download", "DOWNLOAD", false), ("Save to Library", "SAVE", false)] {
-            let pressed = if first { primary(ui, &look, label) } else { secondary(ui, &look, label) };
-            if pressed.clicked() && !text.is_empty() {
-                view.send("openLink", json!({ "text": text, "action": action }));
+    if !text.is_empty() {
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            for (label, action, first) in [("Play", "PLAY", true), ("Add to queue", "QUEUE", false), ("Download", "DOWNLOAD", false), ("Save to Library", "SAVE", false)] {
+                let pressed = if first { primary(ui, &look, label) } else { secondary(ui, &look, label) };
+                if pressed.clicked() {
+                    view.send("openLink", json!({ "text": text, "action": action }));
+                }
             }
-        }
-    });
+        });
+    }
+    link_status(ui, view, state);
+}
+
+/// What came of the link pasted last.
+fn link_status(ui: &mut Ui, view: &View, state: &State) {
+    let look = view.look;
     if let Some(link) = state.raw.get("link") {
         ui.add_space(16.0);
         let status = link["status"].as_str().unwrap_or("idle");
@@ -379,14 +452,19 @@ fn library(ui: &mut Ui, view: &mut View, state: &State) {
     let look = view.look;
     ui.add_space(28.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Library").font(look::bold(32.0)).color(look.text));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if widgets::icon_button_text(ui, &look, "⟳", 36.0, "Refresh").clicked() {
+            if icon_button(ui, &look, Icon::Refresh, 40.0, false, "Refresh").clicked() {
                 view.send("refreshLibrary", json!({ "force": true }));
             }
-            if secondary(ui, &look, "+  New playlist").clicked() && view.new_playlist.is_none() {
+            if pill(ui, &look, Some(Icon::Link), "Paste link", None, look.accent, 40.0).clicked() {
+                view.page = Page::Link;
+            }
+            if pill(ui, &look, Some(Icon::Plus), "New playlist", Some(look.accent), look.on_accent, 40.0).clicked() && view.new_playlist.is_none() {
                 view.new_playlist = Some(String::new());
             }
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                page_heading(ui, &look, "Your library", "Playlists you made or imported here, and playlists from your accounts and the links you follow.");
+            });
         });
     });
     ui.add_space(14.0);
@@ -431,11 +509,10 @@ fn library(ui: &mut Ui, view: &mut View, state: &State) {
         ui.add_space(20.0);
     }
     if !lib.local.is_empty() {
-        section_heading(ui, &look, "Noctorium playlists", Some("Kept by Noctorium, on every service"));
         for local in &lib.local {
             let first = local.tracks.first();
             let art = view.cover(first.and_then(|t| t.artwork_url.as_deref()));
-            let line = format!("{} songs", local.tracks.len());
+            let line = format!("{} • made in Noctorium", tracks_line(local.tracks.len()));
             if list_row(ui, view, state, art, &local.title, &line, None, &format!("local:{}", local.id)).clicked() {
                 view.open_local(&local.id);
             }
@@ -444,7 +521,8 @@ fn library(ui: &mut Ui, view: &mut View, state: &State) {
     }
     let others: Vec<&Playlist> = lib.playlists.iter().filter(|p| !p.liked).collect();
     if !others.is_empty() {
-        section_heading(ui, &look, "Playlists", None);
+        ui.label(RichText::new("From your accounts and links").font(look::semibold(12.0)).color(look.subtext));
+        ui.add_space(6.0);
         for p in others {
             let art = view.cover(p.artwork_url.as_deref());
             if list_row(ui, view, state, art, &p.title, &playlist_line(p), Some(&p.provider), &p.key).clicked() {
@@ -465,7 +543,7 @@ fn library(ui: &mut Ui, view: &mut View, state: &State) {
 fn liked_card(ui: &mut Ui, look: &Look, playlist: &Playlist) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(260.0, 92.0), Sense::click());
     let fill = if response.hovered() { look.wash(0.42) } else { look.wash(0.3) };
-    ui.painter().rect_filled(rect, 16.0, fill);
+    ui.painter().rect_filled(rect, corner(16.0), fill);
     let heart = egui::Rect::from_min_size(rect.min + vec2(18.0, 24.0), vec2(44.0, 44.0));
     crate::icons::paint(ui.painter(), heart, Icon::HeartFilled, look.accent);
     ui.painter().text(rect.min + vec2(76.0, 30.0), egui::Align2::LEFT_CENTER, &playlist.title, look::bold(16.0), look.text);
@@ -480,24 +558,25 @@ fn liked_card(ui: &mut Ui, look: &Look, playlist: &Playlist) -> egui::Response {
 fn list_row(ui: &mut Ui, view: &mut View, state: &State, art: Option<String>, name: &str, line: &str, provider: Option<&str>, key: &str) -> egui::Response {
     let look = view.look;
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
-    if response.hovered() {
-        ui.painter().rect_filled(rect, 12.0, look.raised);
+    if !ui.is_rect_visible(rect) {
+        ui.add_space(7.0);
+        return response;
     }
+    ui.painter().rect_filled(rect, corner(14.0), if response.hovered() { look.raised } else { look.card.gamma_multiply(0.7) });
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(10.0, 6.0))).layout(Layout::left_to_right(Align::Center)));
     cover(&mut child, &look, art.as_deref(), 52.0, 8.0);
     child.add_space(12.0);
     child.vertical(|ui| {
         ui.add_space(8.0);
         ui.label(RichText::new(name).font(look::bold(14.0)).color(look.text));
-        ui.label(RichText::new(line).size(12.0).color(look.subtext));
+        ui.label(RichText::new(line).font(look::regular(12.0)).color(look.subtext));
     });
     child.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let (arrow, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
+        bars::icon_at(ui, arrow, 20.0, Icon::ChevronRight, look.subtext);
         let pinned = state.library.pinned.iter().any(|k| k == key);
-        if widgets::icon_button_text(ui, &look, "📌", 32.0, if pinned { "Unpin" } else { "Pin to the top" }).clicked() {
+        if icon_button(ui, &look, Icon::Pin, 32.0, pinned, if pinned { "Unpin" } else { "Pin to the top" }).clicked() {
             view.send("togglePin", json!({ "key": key }));
-        }
-        if pinned {
-            ui.painter().circle_filled(ui.min_rect().right_bottom() + vec2(-16.0, -2.0), 2.0, look.accent);
         }
         match provider {
             Some(p) => widgets::badge(ui, &look, p, 16.0),
@@ -505,7 +584,13 @@ fn list_row(ui: &mut Ui, view: &mut View, state: &State, art: Option<String>, na
         }
     });
     crate::app::labelled(&response, name);
+    ui.add_space(7.0);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// "1 track", "12 tracks".
+fn tracks_line(count: usize) -> String {
+    format!("{count} {}", if count == 1 { "track" } else { "tracks" })
 }
 
 /// The head of a playlist's page: its cover, name, line, Play and Shuffle.
@@ -518,13 +603,13 @@ fn detail_head(ui: &mut Ui, view: &View, art: Option<String>, kind: &str, name: 
         ui.add_space(22.0);
         ui.vertical(|ui| {
             ui.add_space(40.0);
-            ui.label(RichText::new(kind).size(12.0).color(look.subtext));
+            ui.label(RichText::new(kind).font(look::regular(12.0)).color(look.subtext));
             ui.label(RichText::new(name).font(look::bold(30.0)).color(look.text));
             ui.label(RichText::new(line).color(look.subtext));
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                pressed.0 = primary(ui, &look, "▶  Play").clicked();
-                pressed.1 = secondary(ui, &look, "🔀  Shuffle").clicked();
+                pressed.0 = pill(ui, &look, Some(Icon::Play), "Play", Some(look.accent), look.on_accent, 40.0).clicked();
+                pressed.1 = pill(ui, &look, Some(Icon::Shuffle), "Shuffle", None, look.text, 40.0).clicked();
             });
         });
     });
@@ -634,7 +719,20 @@ fn artist_page(ui: &mut Ui, view: &mut View, state: &State, artist: &noctorium_c
 fn downloads(ui: &mut Ui, view: &mut View, state: &State) {
     let look = view.look;
     let d = &state.downloads;
-    title(ui, &look, "Downloads");
+    let bytes: u64 = d.entries.iter().map(|e| e.bytes).sum();
+    let kept = if d.entries.is_empty() { "Nothing kept yet".to_string() } else { format!("{} • {:.1} MB on this computer", tracks_line(d.entries.len()), bytes as f64 / 1_048_576.0) };
+    ui.add_space(28.0);
+    page_heading(ui, &look, "Downloads", &kept);
+    ui.add_space(16.0);
+    let entered = link_box(ui, view, "Paste a link to download it");
+    ui.add_space(10.0);
+    let pressed = !view.link.trim().is_empty() && pill(ui, &look, Some(Icon::Download), "Download", Some(look.accent), look.on_accent, 40.0).clicked();
+    if entered || pressed {
+        view.send("openLink", json!({ "text": view.link.trim(), "action": "DOWNLOAD" }));
+        view.link.clear();
+    }
+    link_status(ui, view, state);
+    ui.add_space(18.0);
     if let Some(message) = &d.message {
         ui.label(RichText::new(message).color(look.subtext));
         ui.add_space(10.0);
@@ -648,7 +746,7 @@ fn downloads(ui: &mut Ui, view: &mut View, state: &State) {
                     ui.label(RichText::new(&job.track.title).font(look::bold(13.0)).color(look.text));
                     let failed = job.stage.eq_ignore_ascii_case("failed");
                     let line = job.detail.clone().unwrap_or_else(|| if failed { "Failed".into() } else { format!("{:.0}%", job.progress * 100.0) });
-                    ui.label(RichText::new(line).size(12.0).color(if failed { look.error } else { look.subtext }));
+                    ui.label(RichText::new(line).font(look::regular(12.0)).color(if failed { look.error } else { look.subtext }));
                     ui.add(egui::ProgressBar::new(job.progress).desired_width(320.0).desired_height(4.0).fill(look.accent));
                 });
                 if ui.button("Cancel").clicked() {
@@ -661,19 +759,27 @@ fn downloads(ui: &mut Ui, view: &mut View, state: &State) {
     }
     if d.entries.is_empty() {
         if d.active.is_empty() {
-            empty(ui, &look, "Nothing downloaded", "Download a song from its menu, and it plays here without the network.");
+            ui.label(RichText::new("ON THIS COMPUTER").font(look::bold(10.0)).extra_letter_spacing(1.0).color(look.subtext.gamma_multiply(0.6)));
+            ui.add_space(8.0);
+            ui.label(RichText::new("Nothing yet. Download a song with the arrow beside it anywhere in Noctorium, or paste its link above.").color(look.subtext));
         }
         return;
     }
     ui.horizontal(|ui| {
-        if primary(ui, &look, "▶  Play all").clicked() {
+        if pill(ui, &look, Some(Icon::Play), "Play all", Some(look.accent), look.on_accent, 40.0).clicked() {
             view.send("playDownloads", json!({}));
         }
-        if secondary(ui, &look, "Delete all").clicked() {
-            view.send("deleteAllDownloads", json!({}));
+        // Asked twice: there is no undoing it.
+        let (id, now) = (egui::Id::new("delete-all"), ui.input(|i| i.time));
+        let sure = ui.data(|d| d.get_temp::<f64>(id)).is_some_and(|at| now - at < 6.0);
+        if pill(ui, &look, Some(Icon::Delete), if sure { "Press again to delete them all" } else { "Delete all" }, None, if sure { look.error } else { look.text }, 40.0).clicked() {
+            if sure {
+                view.send("deleteAllDownloads", json!({}));
+                ui.data_mut(|d| d.remove::<f64>(id));
+            } else {
+                ui.data_mut(|d| d.insert_temp(id, now));
+            }
         }
-        let bytes: u64 = d.entries.iter().map(|e| e.bytes).sum();
-        ui.label(RichText::new(format!("{} songs · {:.1} MB", d.entries.len(), bytes as f64 / 1_048_576.0)).color(look.subtext));
     });
     ui.add_space(14.0);
     for (i, entry) in d.entries.iter().enumerate() {
@@ -683,219 +789,13 @@ fn downloads(ui: &mut Ui, view: &mut View, state: &State) {
         }
         ui.horizontal(|ui| {
             ui.add_space(52.0);
-            ui.label(RichText::new(format!("{:.1} MB", entry.bytes as f64 / 1_048_576.0)).size(11.0).color(look.subtext));
+            ui.label(RichText::new(format!("{:.1} MB", entry.bytes as f64 / 1_048_576.0)).font(look::regular(11.0)).color(look.subtext));
             if ui.small_button("Delete").clicked() {
                 view.send("deleteDownload", json!({ "key": track.key }));
             }
         });
         ui.add_space(7.0);
     }
-}
-
-// ------------------------------------------------------------------------------------------------ Now playing
-
-/// Now playing, in its Standard layout: the song large on the left -- cover, title, artists, the seek bar and the
-/// controls -- and the panel on the right, Up next or Lyrics.
-fn now_playing(ui: &mut Ui, view: &mut View, state: &State) {
-    let look = view.look;
-    let Some(track) = state.current().cloned() else {
-        empty(ui, &look, "Nothing playing", "Choose a track, then click the player to open this view.");
-        return;
-    };
-    // The lyrics follow the song, asked for once each.
-    if view.lyrics_tab && view.lyrics_asked.as_deref() != Some(&track.key) && !crate::lyrics_are_for(state.lyrics.track_key.as_deref(), &track) {
-        view.lyrics_asked = Some(track.key.clone());
-        view.with_track("lyrics", &track);
-    }
-    let full = ui.available_rect_before_wrap().shrink2(vec2(4.0, 20.0));
-    let wide = full.width() >= 840.0;
-    let panel_width = if wide { 380.0_f32.min(full.width() * 0.42) } else { 0.0 };
-    let hero = egui::Rect::from_min_max(full.min, egui::pos2(full.right() - panel_width - if wide { 20.0 } else { 0.0 }, if wide { full.bottom() } else { full.top() + 360.0 }));
-    let panel = if wide { egui::Rect::from_min_max(egui::pos2(full.right() - panel_width, full.top()), full.max) } else { egui::Rect::from_min_max(egui::pos2(full.left(), hero.bottom() + 14.0), full.max) };
-    glass(ui, &look, hero);
-    let mut h = ui.new_child(egui::UiBuilder::new().max_rect(hero.shrink(24.0)).layout(Layout::top_down(Align::Center)));
-    hero_block(&mut h, view, state, &track);
-    glass(ui, &look, panel);
-    let mut p = ui.new_child(egui::UiBuilder::new().max_rect(panel.shrink(16.0)).layout(Layout::top_down(Align::Min)));
-    p.horizontal(|ui| {
-        if chip(ui, &look, "Up next", !view.lyrics_tab).clicked() {
-            view.lyrics_tab = false;
-        }
-        if chip(ui, &look, "Lyrics", view.lyrics_tab).clicked() {
-            view.lyrics_tab = true;
-        }
-    });
-    p.add_space(12.0);
-    if view.lyrics_tab {
-        lyrics(&mut p, view, state, &track);
-    } else {
-        up_next(&mut p, view, state);
-    }
-}
-
-fn glass(ui: &Ui, look: &Look, rect: egui::Rect) {
-    ui.painter().rect(rect, 24.0, look.card.gamma_multiply(0.7), Stroke::new(1.0_f32, look.line.gamma_multiply(0.6)), egui::StrokeKind::Inside);
-}
-
-fn hero_block(ui: &mut Ui, view: &mut View, state: &State, track: &Track) {
-    let look = view.look;
-    let side = (ui.available_height() - 190.0).min(ui.available_width()).clamp(120.0, 420.0);
-    ui.add_space(((ui.available_height() - side - 190.0) / 2.0).max(0.0));
-    cover(ui, &look, view.cover(track.artwork_url.as_deref()).as_deref(), side, 20.0);
-    ui.add_space(18.0);
-    ui.add(egui::Label::new(RichText::new(&track.title).font(look::bold(26.0)).color(look.text)).truncate());
-    ui.horizontal(|ui| {
-        let width = ui.available_width();
-        ui.add_space((width / 2.0 - 120.0).max(0.0));
-        ui.spacing_mut().item_spacing.x = 0.0;
-        for (i, artist) in track.artists.iter().enumerate() {
-            if i > 0 {
-                ui.label(RichText::new(", ").size(16.0).color(look.subtext));
-            }
-            if ui.add(egui::Label::new(RichText::new(&artist.name).size(16.0).color(look.subtext)).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                view.open_artist(track, &artist.name);
-            }
-        }
-        ui.add_space(6.0);
-        widgets::badge(ui, &look, &track.provider, 16.0);
-    });
-    ui.add_space(12.0);
-    let width = ui.available_width().min(520.0);
-    ui.allocate_ui(vec2(width, 24.0), |ui| widgets::seek_bar(ui, view, state, width));
-    ui.add_space(8.0);
-    ui.horizontal(|ui| {
-        let row = 40.0 * 4.0 + 56.0 + 40.0 + 16.0;
-        ui.add_space(((ui.available_width() - row) / 2.0).max(0.0));
-        if icon_button(ui, &look, Icon::Shuffle, 40.0, state.queue.shuffle, "Shuffle").clicked() {
-            view.send("shuffle", json!({}));
-        }
-        if icon_button(ui, &look, Icon::Previous, 40.0, false, "Previous track").clicked() {
-            view.send("previous", json!({}));
-        }
-        let status = state.playback.status.as_str();
-        if play_button(ui, &look, status == "playing", status == "resolving", 56.0).clicked() {
-            view.send("toggle", json!({}));
-        }
-        if icon_button(ui, &look, Icon::Next, 40.0, false, "Next track").clicked() {
-            view.send("next", json!({}));
-        }
-        let repeat = state.queue.repeat.to_lowercase();
-        if icon_button(ui, &look, if repeat == "one" { Icon::RepeatOne } else { Icon::Repeat }, 40.0, repeat != "off" && !repeat.is_empty(), "Repeat").clicked() {
-            view.send("repeat", json!({}));
-        }
-        widgets::like_button(ui, view, state, track, 40.0);
-    });
-    if let Some(format) = &state.playback.format {
-        ui.label(RichText::new(format).size(11.0).color(look.faint));
-    }
-}
-
-/// What plays after this song, as `UpNextPanel`: a click jumps there.
-fn up_next(ui: &mut Ui, view: &mut View, state: &State) {
-    let look = view.look;
-    let queue = &state.queue;
-    let current = usize::try_from(queue.current_index).ok();
-    let after: Vec<(usize, &Track)> = queue.tracks.iter().enumerate().filter(|(i, _)| current.is_none_or(|c| *i > c)).collect();
-    egui::ScrollArea::vertical().id_salt("up-next").auto_shrink([false, false]).show(ui, |ui| {
-        if after.is_empty() && queue.suggestions.is_empty() {
-            ui.label(RichText::new("Nothing after this song.").color(look.subtext));
-        }
-        for (index, track) in after {
-            if small_row(ui, view, track).clicked() {
-                view.send("jump", json!({ "index": index }));
-            }
-        }
-        if !queue.suggestions.is_empty() {
-            ui.add_space(12.0);
-            ui.label(RichText::new(queue.suggestions_from.clone().map_or("Autoplay".into(), |f| format!("Autoplay · from {f}"))).font(look::bold(13.0)).color(look.subtext));
-            ui.add_space(6.0);
-            for (i, track) in queue.suggestions.iter().enumerate() {
-                let row = small_row(ui, view, track);
-                if row.clicked() && i == 0 {
-                    view.send("playSuggestion", json!({}));
-                }
-            }
-        }
-    });
-}
-
-fn small_row(ui: &mut Ui, view: &mut View, track: &Track) -> egui::Response {
-    let look = view.look;
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
-    if response.hovered() {
-        ui.painter().rect_filled(rect, 10.0, look.raised);
-    }
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(8.0, 6.0))).layout(Layout::left_to_right(Align::Center)));
-    cover(&mut child, &look, view.cover(track.artwork_url.as_deref()).as_deref(), 40.0, 7.0);
-    child.add_space(10.0);
-    child.vertical(|ui| {
-        ui.add(egui::Label::new(RichText::new(&track.title).font(look::bold(13.0)).color(look.text)).truncate().selectable(false));
-        ui.add(egui::Label::new(RichText::new(&track.artist_line).size(11.0).color(look.subtext)).truncate().selectable(false));
-    });
-    crate::app::labelled(&response, &track.title);
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-/// The line sung now: the last whose start has passed.
-pub fn line_now(starts: &[Option<u64>], position: u64) -> Option<usize> {
-    starts.iter().enumerate().rev().find(|(_, s)| s.is_some_and(|s| s <= position)).map(|(i, _)| i)
-}
-
-/// The lyrics, as `LyricsPanel`: the source, then the lines, the one sung lit and kept in view; a timed line seeks there.
-fn lyrics(ui: &mut Ui, view: &mut View, state: &State, track: &Track) {
-    let look = view.look;
-    let lyrics = &state.lyrics;
-    let ours = crate::lyrics_are_for(lyrics.track_key.as_deref(), track);
-    if lyrics.loading || !ours {
-        ui.horizontal(|ui| {
-            ui.spinner();
-            ui.label(RichText::new("Finding the lyrics…").color(look.subtext));
-        });
-        return;
-    }
-    // The sources, to choose among.
-    if lyrics.sources.len() > 1 {
-        ui.horizontal_wrapped(|ui| {
-            let shown = lyrics.shown().map(|s| s.provider.clone());
-            for source in &lyrics.sources {
-                let found = !source.lines.is_empty();
-                let label = if found { source.name.clone() } else { format!("{} ×", source.name) };
-                if chip(ui, &look, &label, shown.as_deref() == Some(&source.provider)).clicked() && found {
-                    view.send("lyricsProvider", json!({ "provider": source.provider }));
-                }
-            }
-        });
-        ui.add_space(10.0);
-    }
-    let Some(source) = lyrics.shown() else {
-        ui.label(RichText::new(lyrics.error.clone().unwrap_or_else(|| "No lyrics found for this song.".into())).color(look.subtext));
-        if ui.button("Look again").clicked() {
-            view.send("lyrics", json!({ "track": track_json(track), "force": true }));
-        }
-        return;
-    };
-    let starts: Vec<Option<u64>> = source.lines.iter().map(|l| l.start_ms).collect();
-    let now = if source.synced { line_now(&starts, state.position_ms()) } else { None };
-    egui::ScrollArea::vertical().id_salt(("lyrics", &track.key)).auto_shrink([false, false]).show(ui, |ui| {
-        for (i, line) in source.lines.iter().enumerate() {
-            let lit = now == Some(i);
-            let colour = if lit { look.text } else if now.is_some_and(|n| i < n) { look.faint } else { look.subtext };
-            let font = if lit { look::bold(20.0) } else { look::regular(18.0) };
-            let text = if line.text.trim().is_empty() { "♪" } else { line.text.as_str() };
-            let label = ui.add(egui::Label::new(RichText::new(text).font(font).color(colour)).wrap().sense(Sense::click()));
-            if lit {
-                label.scroll_to_me(Some(Align::Center));
-            }
-            if let (true, Some(start)) = (label.clicked(), line.start_ms) {
-                view.send("seek", json!({ "positionMs": start }));
-            }
-            ui.add_space(8.0);
-        }
-        if let Some(by) = &source.attribution {
-            ui.add_space(10.0);
-            ui.label(RichText::new(by).size(11.0).color(look.faint));
-        }
-    });
 }
 
 // ------------------------------------------------------------------------------------------------------ Queue
@@ -906,18 +806,47 @@ fn queue(ui: &mut Ui, view: &mut View, state: &State) {
     let look = view.look;
     let queue = &state.queue;
     ui.add_space(28.0);
+    let count = tracks_line(queue.tracks.len());
+    let line = if queue.current_index >= 0 { format!("{count} • {} playing", queue.current_index + 1) } else { count };
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Queue").font(look::bold(32.0)).color(look.text));
-        ui.add_space(12.0);
-        let total = if queue.duration_ms > 0 { format!(" · {}", clock(queue.duration_ms)) } else { String::new() };
-        ui.label(RichText::new(format!("{} songs{total}", queue.tracks.len())).color(look.subtext));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let more = icon_button(ui, &look, Icon::More, 40.0, false, "More");
+            egui::Popup::menu(&more).show(|ui| {
+                for (label, kind) in [("Shuffle what comes after", "shuffleUpcoming"), ("Clear what comes after", "clearUpcoming")] {
+                    if ui.button(label).clicked() {
+                        view.send(kind, json!({}));
+                        ui.close();
+                    }
+                }
+            });
+            for (label, kind, colour) in [("Clear", "clearQueue", look.accent), ("Clear all but this song", "clearAllButCurrent", look.subtext)] {
+                if ui.add(egui::Button::new(RichText::new(label).font(look::semibold(13.0)).color(colour)).frame(false)).clicked() {
+                    view.send(kind, json!({}));
+                }
+                ui.add_space(8.0);
+            }
+            ui.with_layout(Layout::top_down(Align::Min), |ui| page_heading(ui, &look, "Queue", &line));
+        });
     });
     ui.add_space(12.0);
     ui.horizontal(|ui| {
-        for (label, kind) in [("Shuffle upcoming", "shuffleUpcoming"), ("Clear upcoming", "clearUpcoming"), ("Clear all but this", "clearAllButCurrent"), ("Clear", "clearQueue")] {
-            if secondary(ui, &look, label).clicked() {
-                view.send(kind, json!({}));
-            }
+        let is = |part: &str, key: &str| state.raw.get(part).and_then(|p| p[key].as_bool()).unwrap_or(false);
+        if chip_with(ui, &look, Some(Icon::Shuffle), "Shuffle", queue.shuffle, 34.0).clicked() {
+            view.send("shuffle", json!({}));
+        }
+        let one = queue.repeat.eq_ignore_ascii_case("one");
+        let all = queue.repeat.eq_ignore_ascii_case("all");
+        let label = if one { "Repeating this song" } else if all { "Repeating all" } else { "Repeat" };
+        if chip_with(ui, &look, Some(if one { Icon::RepeatOne } else { Icon::Repeat }), label, one || all, 34.0).clicked() {
+            view.send("repeat", json!({}));
+        }
+        let autoplay = is("settings", "autoplay");
+        if chip_with(ui, &look, Some(Icon::Infinity), if autoplay { "Autoplay on" } else { "Autoplay off" }, autoplay, 34.0).clicked() {
+            view.send("autoplay", json!({ "on": !autoplay }));
+        }
+        let stops = is("playback", "stopAfterCurrent");
+        if chip_with(ui, &look, Some(Icon::Stop), "Stop after this song", stops, 34.0).clicked() {
+            view.send("stopAfterCurrent", json!({ "on": !stops }));
         }
     });
     ui.add_space(14.0);
@@ -932,7 +861,11 @@ fn queue(ui: &mut Ui, view: &mut View, state: &State) {
             let playing = current == Some(index);
             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
             let fill = if playing { look.wash(0.2) } else if response.hovered() { look.raised } else { look.card.gamma_multiply(0.55) };
-            ui.painter().rect_filled(rect, 12.0, fill);
+            if !ui.is_rect_visible(rect) {
+                ui.add_space(6.0);
+                continue;
+            }
+            ui.painter().rect_filled(rect, corner(12.0), fill);
             // A song dragged over this one would land here.
             if let Some(from) = response.dnd_hover_payload::<usize>() {
                 let y = if *from < index { rect.bottom() } else { rect.top() };
@@ -950,23 +883,34 @@ fn queue(ui: &mut Ui, view: &mut View, state: &State) {
                 }
             });
             handle.response.on_hover_cursor(egui::CursorIcon::Grab);
-            child.add_sized(vec2(28.0, 40.0), egui::Label::new(RichText::new((index + 1).to_string()).color(if playing { look.accent } else { look.subtext })));
+            let (place, _) = child.allocate_exact_size(vec2(28.0, 40.0), Sense::hover());
+            if playing {
+                bars::icon_at(&child, place, 18.0, Icon::NowPlaying, look.accent);
+            } else {
+                child.painter().text(place.center(), egui::Align2::CENTER_CENTER, index + 1, look::regular(12.0), look.subtext);
+            }
             cover(&mut child, &look, view.cover(track.artwork_url.as_deref()).as_deref(), 40.0, 7.0);
             child.add_space(10.0);
-            child.allocate_ui(vec2((child.available_width() - 120.0).max(60.0), 40.0), |ui| {
+            child.allocate_ui(vec2((child.available_width() - 190.0).max(60.0), 40.0), |ui| {
                 ui.vertical(|ui| {
                     ui.add(egui::Label::new(RichText::new(&track.title).font(look::bold(13.0)).color(if playing { look.accent } else { look.text })).truncate().selectable(false));
-                    ui.add(egui::Label::new(RichText::new(&track.artist_line).size(11.0).color(look.subtext)).truncate().selectable(false));
+                    ui.add(egui::Label::new(RichText::new(&track.artist_line).font(look::regular(11.0)).color(look.subtext)).truncate().selectable(false));
                 });
             });
             child.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::icon_button_text(ui, &look, "×", 30.0, "Remove from the queue").clicked() {
+                if icon_button(ui, &look, Icon::Close, 30.0, false, "Remove from the queue").clicked() {
                     view.send("removeQueue", json!({ "index": index }));
                 }
-                if let Some(ms) = track.duration_ms {
-                    ui.label(RichText::new(clock(ms)).size(12.0).color(look.subtext));
+                if index + 1 < queue.tracks.len() && icon_button(ui, &look, Icon::ChevronDown, 30.0, false, "Move down").clicked() {
+                    moved = Some((index, index + 1));
                 }
-                widgets::badge(ui, &look, &track.provider, 14.0);
+                if index > 0 && icon_button(ui, &look, Icon::ChevronUp, 30.0, false, "Move up").clicked() {
+                    moved = Some((index, index - 1));
+                }
+                if let Some(ms) = track.duration_ms {
+                    ui.label(RichText::new(clock(ms)).font(look::regular(12.0)).color(look.subtext));
+                }
+                widgets::badge(ui, &look, &track.provider, 16.0);
             });
             crate::app::labelled(&response, &track.title);
             if response.clicked() {
@@ -978,24 +922,40 @@ fn queue(ui: &mut Ui, view: &mut View, state: &State) {
         if !queue.suggestions.is_empty() {
             ui.add_space(18.0);
             ui.horizontal(|ui| {
-                section_heading(ui, &look, "Autoplay", queue.suggestions_from.as_deref());
-                if ui.button("Refresh").clicked() {
-                    view.send("refreshSuggestions", json!({}));
-                }
+                let (mark, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                bars::icon_at(ui, mark, 16.0, Icon::Infinity, look.subtext);
+                let from = queue.suggestions_from.as_ref().map_or("Autoplay".into(), |f| format!("Autoplay · {f}"));
+                ui.label(RichText::new(from).font(look::semibold(13.0)).color(look.subtext));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if icon_button(ui, &look, Icon::Refresh, 30.0, false, "Other songs").clicked() {
+                        view.send("refreshSuggestions", json!({}));
+                    }
+                });
             });
+            ui.add_space(6.0);
             for (i, track) in queue.suggestions.iter().enumerate() {
                 ui.horizontal(|ui| {
-                    let row = ui.allocate_ui(vec2((ui.available_width() - 180.0).max(100.0), 52.0), |ui| small_row(ui, view, track)).inner;
-                    if i == 0 {
-                        if row.clicked() || ui.button("Play").clicked() {
+                    ui.add_space(24.0);
+                    let row = ui.allocate_ui(vec2((ui.available_width() - 136.0).max(100.0), 52.0), |ui| small_row(ui, view, track)).inner;
+                    row.context_menu(|ui| widgets::track_menu(ui, view, state, track));
+                    widgets::badge(ui, &look, &track.provider, 16.0);
+                    // Only the first is a suggestion Noctorium takes orders for; the others are songs picked here.
+                    if icon_button(ui, &look, Icon::Play, 30.0, false, "Play now").clicked() || row.clicked() {
+                        if i == 0 {
                             view.send("playSuggestion", json!({}));
+                        } else {
+                            view.play(track, std::slice::from_ref(track), "queue");
                         }
-                        if ui.button("Keep").clicked() {
+                    }
+                    if icon_button(ui, &look, Icon::Plus, 30.0, false, "Add to the queue").clicked() {
+                        if i == 0 {
                             view.send("keepSuggestion", json!({}));
+                        } else {
+                            view.with_track("addToQueue", track);
                         }
-                        if ui.button("Skip").clicked() {
-                            view.send("removeSuggestion", json!({}));
-                        }
+                    }
+                    if i == 0 && icon_button(ui, &look, Icon::Close, 30.0, false, "Not this one").clicked() {
+                        view.send("removeSuggestion", json!({}));
                     }
                 });
             }
@@ -1056,14 +1016,9 @@ fn connect(ui: &mut Ui, view: &mut View, state: &State) {
     for device in &c.devices {
         let chosen = c.target.as_ref().is_some_and(|t| t.id == device.id);
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().min(560.0), 56.0), Sense::click());
-        ui.painter().rect_filled(rect, 12.0, if chosen { look.wash(0.25) } else if response.hovered() { look.raised } else { look.card });
-        let symbol = match device.kind.to_lowercase().as_str() {
-            "phone" | "mobile" => "📱",
-            "tv" => "📺",
-            "car" => "🚗",
-            _ => "💻",
-        };
-        ui.painter().text(rect.left_center() + vec2(26.0, 0.0), egui::Align2::CENTER_CENTER, symbol, look::regular(20.0), look.text);
+        ui.painter().rect_filled(rect, corner(12.0), if chosen { look.wash(0.25) } else if response.hovered() { look.raised } else { look.card });
+        bars::icon_at(ui, egui::Rect::from_center_size(rect.left_center() + vec2(26.0, 0.0), vec2(24.0, 24.0)), 22.0, bars::device_icon(&device.kind), look.text);
+        crate::app::labelled(&response, &device.name);
         ui.painter().text(rect.left_center() + vec2(52.0, 0.0), egui::Align2::LEFT_CENTER, &device.name, look::bold(14.0), look.text);
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !chosen {
             view.send("playOn", json!({ "id": device.id }));
@@ -1079,7 +1034,7 @@ fn settings(ui: &mut Ui, view: &mut View, state: &State) {
     let look = view.look;
     title(ui, &look, "Settings");
     let raw = state.raw.get("settings").cloned().unwrap_or(Value::Null);
-    egui::Frame::new().fill(look.card).corner_radius(16).inner_margin(16).show(ui, |ui| {
+    egui::Frame::new().fill(look.card).corner_radius(look::radius(16.0)).inner_margin(16).show(ui, |ui| {
         ui.set_width(ui.available_width().min(760.0));
         ui.label(RichText::new("Everything else is in Noctorium's own Settings: sign-ins, scrobbling, Discord, lyrics, start-up and more.").color(look.subtext));
         ui.add_space(8.0);
@@ -1104,6 +1059,14 @@ fn settings(ui: &mut Ui, view: &mut View, state: &State) {
     choices(ui, view, "Icons", &raw["iconSets"], &state.settings.icon_set, "iconSet");
     choices(ui, view, "Seek bar", &raw["progressBarStyles"], &state.settings.progress_bar_style, "seekBar");
     choices(ui, view, "Home", &raw["homeLayouts"], &state.settings.home_layout, "homeLayout");
+    ui.label(RichText::new("Player bar").font(look::bold(15.0)).color(look.text));
+    ui.add_space(6.0);
+    bars::picker(ui, view, state);
+    ui.add_space(16.0);
+    ui.label(RichText::new("Now playing").font(look::bold(15.0)).color(look.text));
+    ui.add_space(6.0);
+    now::picker(ui, view, state);
+    ui.add_space(16.0);
 
     section_heading(ui, &look, "Playback", None);
     toggle(ui, view, &raw, "autoplay", "Autoplay", "Keep playing songs like these when the queue ends.");
@@ -1126,7 +1089,7 @@ fn settings(ui: &mut Ui, view: &mut View, state: &State) {
         }
     });
     ui.add_space(20.0);
-    ui.label(RichText::new(format!("Noctorium {} · Noctorium Rust {}", state.settings.version, crate::version())).size(12.0).color(look.faint));
+    ui.label(RichText::new(format!("Noctorium {} · Noctorium Rust {}", state.settings.version, crate::version())).font(look::regular(12.0)).color(look.faint));
 }
 
 /// One of the theme's swatches: its page and accent, and its name.
@@ -1179,7 +1142,7 @@ fn toggle(ui: &mut Ui, view: &mut View, raw: &Value, key: &str, label: &str, des
         if ui.checkbox(&mut on, RichText::new(label).color(look.text)).changed() {
             view.send(key, json!({ "on": on }));
         }
-        ui.label(RichText::new(description).size(12.0).color(look.subtext));
+        ui.label(RichText::new(description).font(look::regular(12.0)).color(look.subtext));
     });
     ui.add_space(4.0);
 }
@@ -1187,15 +1150,6 @@ fn toggle(ui: &mut Ui, view: &mut View, raw: &Value, key: &str, label: &str, des
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_line_sung_is_the_last_begun() {
-        let starts = [Some(0), Some(1000), None, Some(3000)];
-        assert_eq!(line_now(&starts, 0), Some(0));
-        assert_eq!(line_now(&starts, 2500), Some(1));
-        assert_eq!(line_now(&starts, 9000), Some(3));
-        assert_eq!(line_now(&[Some(500)], 100), None);
-    }
 
     #[test]
     fn services_are_named_in_a_sentence() {

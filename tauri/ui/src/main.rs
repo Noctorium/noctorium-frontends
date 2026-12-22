@@ -118,6 +118,7 @@ impl Ctx {
         match news {
             Some(News::Notice(text, _)) => self.say(text),
             Some(News::Copy(text)) => copy(&text),
+            Some(News::Sound { .. }) => {}
             Some(news) => self.take(news),
             None => {}
         }

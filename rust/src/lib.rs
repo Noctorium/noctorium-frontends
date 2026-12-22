@@ -3,11 +3,19 @@
 //! `noctorium-client` crate. Its screens follow the Kotlin desktop's, in the same order and layout.
 
 pub mod app;
+mod bars;
+mod covers;
+mod icon_paths;
 pub mod icons;
 pub mod look;
 pub mod marks;
+mod now;
 mod pages;
+mod seekbar;
+mod sound;
+mod volume;
 mod widgets;
+mod year;
 
 use noctorium_client::parts::Track;
 use serde_json::{json, Value};

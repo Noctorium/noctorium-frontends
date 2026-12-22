@@ -44,6 +44,21 @@ fn live_address(address: &str) -> Option<String> {
     Some(url.to_string())
 }
 
+/// One of Noctorium's typefaces, by the file the settings name: `GET /api/font/…` with the key.
+pub fn font_address(address: &str, file: &str) -> Option<String> {
+    let mut url = url::Url::parse(address).ok()?;
+    url.set_path(&format!("/api/font/{file}"));
+    Some(url.to_string())
+}
+
+/// The account's stats over `range` (`30d`, `365d`...), the listener's clock `zone` minutes ahead of UTC: `GET /api/stats` with the key.
+pub fn stats_address(address: &str, range: &str, zone: i32) -> Option<String> {
+    let mut url = url::Url::parse(address).ok()?;
+    url.set_path("/api/stats");
+    url.query_pairs_mut().append_pair("range", range).append_pair("tz", &zone.to_string()).append_pair("limit", "10");
+    Some(url.to_string())
+}
+
 /// A cover through Noctorium, for any artwork address: `GET /api/cover?url=…` with the key.
 pub fn cover_address(address: &str, artwork: &str) -> Option<String> {
     let mut url = url::Url::parse(address).ok()?;
@@ -64,6 +79,9 @@ pub enum News {
     Open(String),
     /// Put this on the clipboard.
     Copy(String),
+    /// What the music sounds like now, for a visualiser, after the `analysis` command: the bands, low to high, and
+    /// each channel's peak and loudness, all from 0 to 1. Empty where there is nothing to show.
+    Sound { bands: Vec<f32>, peaks: Vec<f32>, rms: Vec<f32> },
     /// The connection went; it is made again until Noctorium is back.
     Lost,
 }
@@ -160,6 +178,10 @@ pub fn news_in(text: &str) -> Option<News> {
         "reply" => field("error").map(|e| News::Notice(e, true)),
         "open" => Some(News::Open(field("url")?)),
         "copy" => Some(News::Copy(field("text")?)),
+        "analysis" => {
+            let list = |name: &str| message[name].as_array().map(|l| l.iter().filter_map(|v| v.as_f64().map(|v| v as f32)).collect()).unwrap_or_default();
+            Some(News::Sound { bands: list("bands"), peaks: list("peaks"), rms: list("rms") })
+        }
         _ => None,
     }
 }

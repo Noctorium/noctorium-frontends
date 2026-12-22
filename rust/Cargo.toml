@@ -1,6 +1,6 @@
 [package]
 name = "noctorium"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 rust-version = "1.92"
 description = "Noctorium Rust: a front-end of Noctorium, its screens drawn with egui"
@@ -22,13 +22,15 @@ path = "src/main.rs"
 # The window: the same toolkit and version as Noctorium Stats. Drawn with wgpu first -- Direct3D 12 on
 # Windows, Vulkan or Metal elsewhere -- because OpenGL 2 is exactly what a virtual machine or a basic display
 # driver does not have; OpenGL stays as the fallback for a machine where wgpu finds no adapter.
-eframe = { version = "0.32.3", default-features = false, features = ["accesskit", "default_fonts", "glow", "wgpu", "x11", "wayland"] }
+eframe = { version = "0.32.3", default-features = false, features = ["accesskit", "default_fonts", "glow", "persistence", "wgpu", "x11", "wayland"] }
 # eframe leaves wgpu's backends to the program: Direct3D 12 on Windows, Metal on a Mac, Vulkan for both
 # Linux and the Windows machines whose Direct3D 12 is missing. The same major version eframe is built on.
 wgpu = { version = "25", default-features = false, features = ["dx12", "metal", "vulkan", "wgsl"] }
 # Covers through Noctorium's /api/cover, loaded off the drawing thread and cached by egui itself; the services' marks as SVG.
 egui_extras = { version = "0.32.3", features = ["http", "image", "svg"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# Covers, the chosen typeface and the year, fetched off the drawing thread: what egui_extras loads pictures with.
+ehttp = "0.5"
 serde_json = "1"
 # The hour on the listener's own clock, for Home's greeting.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

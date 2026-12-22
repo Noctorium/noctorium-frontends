@@ -111,6 +111,8 @@ fn tell(app: &AppHandle, news: News) {
             return;
         }
         News::Copy(text) => json!({ "kind": "copy", "text": text }),
+        // Asked for only by a visualiser, which this window has none of.
+        News::Sound { .. } => return,
         News::Lost => {
             link.parts.lock().unwrap().clear();
             json!({ "kind": "lost" })

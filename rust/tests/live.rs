@@ -71,7 +71,7 @@ fn every_screen_against_noctorium() {
     });
     wait(&mut harness, "Noctorium", |s| s.connected && !s.settings.colours.background.is_empty());
     if !harness.state().state().playback.muted {
-        click(&mut harness, "Mute");
+        harness.state().command("mute", serde_json::json!({}));
         wait(&mut harness, "muted", |s| s.playback.muted);
     }
     shot(&mut harness, "01-home");
@@ -135,7 +135,7 @@ fn every_screen_against_noctorium() {
     wait(&mut harness, "the artist's page", |s| s.library.artist.is_some() && !s.library.open_loading);
     assert_eq!(harness.state().page(), Page::Library);
     shot(&mut harness, "05-artist");
-    click(&mut harness, "←  Back");
+    click(&mut harness, "Back");
     wait(&mut harness, "the artist's page closed", |s| s.library.artist.is_none());
 
     // The queue: the third song dragged by its handle to the top.
@@ -155,13 +155,13 @@ fn every_screen_against_noctorium() {
         harness.get_all_by_label(&liked.title).last().unwrap().click();
         wait(&mut harness, "liked songs", |s| s.library.open.as_ref().is_some_and(|o| o.key == liked.key && o.tracks.is_some()));
         shot(&mut harness, "08-liked");
-        click(&mut harness, "←  Back");
+        click(&mut harness, "Back");
     } else {
         println!("no service's liked songs in this Noctorium: not checked");
     }
     let name = "Noctorium Rust check";
     if !state.library.local.iter().any(|l| l.title == name) {
-        click(&mut harness, "+  New playlist");
+        click(&mut harness, "New playlist");
         let field = harness.get_by_role(egui::accesskit::Role::TextInput);
         field.click();
         field.type_text(name);
@@ -172,12 +172,9 @@ fn every_screen_against_noctorium() {
     let playing = harness.state().state().current().cloned().unwrap();
     let local = harness.state().state().library.local.iter().find(|l| l.title == name).cloned().unwrap();
     if !local.tracks.iter().any(|t| t.key == playing.key) {
-        // The bar's menu: Add to playlist, then the playlist.
-        harness.get_all_by_label("More").min_by(|a, b| b.rect().top().total_cmp(&a.rect().top())).unwrap().click();
+        // The bar's button, then the playlist in its menu.
+        harness.get_all_by_label("Add to playlist").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
         harness.run_steps(3);
-        harness.get_by_label_contains("Add to playlist").click();
-        harness.run_steps(3);
-        // The submenu's entry: the lowest of the things with the playlist's name, beside the bar's menu.
         harness.get_all_by_label(name).max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
         harness.run_steps(3);
     }
@@ -185,12 +182,39 @@ fn every_screen_against_noctorium() {
     harness.get_all_by_label(name).max_by(|a, b| a.rect().width().total_cmp(&b.rect().width())).unwrap().click();
     wait(&mut harness, "the playlist open", |s| s.library.open_local.as_ref().is_some_and(|o| o.id == local.id));
     shot(&mut harness, "09-playlist");
-    click(&mut harness, "←  Back");
+    click(&mut harness, "Back");
 
-    for (page, name) in [("Paste link", "10-link"), ("Downloads", "11-downloads"), ("Connect", "12-connect"), ("Settings", "13-settings"), ("Home", "14-home-after")] {
+    for (page, name) in [("Paste link", "10-link"), ("Downloads", "11-downloads"), ("Connect", "12-connect"), ("Home", "14-home-after"), ("Settings", "13-settings")] {
         click(&mut harness, page);
         shot(&mut harness, name);
     }
     click(&mut harness, "Pause");
     wait(&mut harness, "paused", |s| s.playback.status == "paused");
+}
+
+/// Every player bar, Now playing layout and seek bar, drawn to PNGs with the song that is loaded, then what was chosen put back.
+#[test]
+#[ignore]
+fn every_bar_and_layout_against_noctorium() {
+    let address = noctorium_client::address(std::env::var("NOCTORIUM_ADDRESS").ok()).expect("NOCTORIUM_ADDRESS");
+    let size = std::env::var("NOCTORIUM_SIZE").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some(vec2(w.parse().ok()?, h.parse().ok()?)))).unwrap_or(vec2(1240.0, 800.0));
+    let mut harness = Harness::builder().with_size(size).wgpu().with_max_steps(200).build_eframe(|cc| {
+        noctorium::app::prepare(&cc.egui_ctx);
+        App::new(cc.egui_ctx.clone(), address)
+    });
+    wait(&mut harness, "Noctorium", |s| s.connected && !s.settings.colours.background.is_empty() && s.current().is_some());
+    let was = harness.state().state().settings;
+    for bar in ["INLINE", "STACKED", "CENTERED", "SLIM", "SLIM_LEFT", "SPOTLIGHT", "FLOATING", "ISLAND", "DISPLAY", "TASKBAR", "TOOLBAR", "TOOLBAR_2"] {
+        harness.state().command("playerBar", serde_json::json!({ "name": bar }));
+        wait(&mut harness, bar, |s| s.settings.player_bar_style == bar);
+        shot(&mut harness, &format!("bar-{bar}"));
+    }
+    harness.state().command("playerBar", serde_json::json!({ "name": was.player_bar_style }));
+    click(&mut harness, "Now playing");
+    for layout in ["SIDE_BY_SIDE", "PANEL_LEFT", "STAGE", "FOCUS", "BANNER", "SING_ALONG", "IMMERSIVE", "SPLIT", "COVER_FLOW", "TURNTABLE", "POSTER", "PLAYLIST"] {
+        harness.state().command("nowPlayingLayout", serde_json::json!({ "name": layout }));
+        wait(&mut harness, layout, |s| s.settings.desktop.now_playing_layout == layout);
+        shot(&mut harness, &format!("now-{layout}"));
+    }
+    harness.state().command("nowPlayingLayout", serde_json::json!({ "name": was.desktop.now_playing_layout }));
 }

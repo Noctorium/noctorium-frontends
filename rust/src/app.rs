@@ -1,12 +1,15 @@
-//! The window: Noctorium's state as the wire gives it, the rail down the left, the page beside it and the player bar
-//! along the foot, laid out as the Kotlin desktop's `NoctoriumApp` lays them out. Nothing plays here: every button is
-//! a command to Noctorium, and what it does comes back as a part of its state.
+//! The window: Noctorium's state as the wire gives it, the rail down the left, the page beside it and the player bar,
+//! laid out as the Kotlin desktop's `NoctoriumApp` lays them out. Nothing plays here: every button is a command to
+//! Noctorium, and what it does comes back as a part of its state.
 
 use crate::icons::{self, Icon};
-use crate::look::{self, Look};
-use crate::{pages, track_json, widgets};
-use eframe::egui::{self, vec2, Align, Color32, Layout, RichText, Sense, Vec2};
-use noctorium_client::parts::{Colours, Track};
+use crate::look::{self, Look, Scripts, Typeface};
+use crate::sound::Sound;
+use crate::widgets::{line, paint_cover};
+use crate::year::Year;
+use crate::{bars, now, pages, seekbar, track_json, widgets};
+use eframe::egui::{self, pos2, vec2, Align, Color32, Layout, Rect, RichText, Sense, Vec2};
+use noctorium_client::parts::{Settings, Track};
 use noctorium_client::{Client, News, State};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -14,7 +17,7 @@ use std::time::{Duration, Instant};
 
 pub const TITLE: &str = "Noctorium";
 
-/// The pages, in the rail's order.
+/// The pages, in the rail's order; the year is reached from Home.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Home,
@@ -26,9 +29,13 @@ pub enum Page {
     Queue,
     Connect,
     Settings,
+    Year,
 }
 
 impl Page {
+    const ALL: [Page; 10] =
+        [Page::Home, Page::Search, Page::Link, Page::Library, Page::Downloads, Page::NowPlaying, Page::Queue, Page::Connect, Page::Settings, Page::Year];
+
     pub fn label(self) -> &'static str {
         match self {
             Page::Home => "Home",
@@ -40,22 +47,41 @@ impl Page {
             Page::Queue => "Queue",
             Page::Connect => "Connect",
             Page::Settings => "Settings",
+            Page::Year => "Your year",
         }
     }
 
-    fn symbol(self) -> &'static str {
+    fn icon(self) -> Icon {
         match self {
-            Page::Home => "🏠",
-            Page::Search => "🔍",
-            Page::Link => "🔗",
-            Page::Library => "📚",
-            Page::Downloads => "⬇",
-            Page::NowPlaying => "🎵",
-            Page::Queue => "☰",
-            Page::Connect => "📡",
-            Page::Settings => "⚙",
+            Page::Home => Icon::Home,
+            Page::Search => Icon::Search,
+            Page::Link => Icon::Link,
+            Page::Library => Icon::Library,
+            Page::Downloads => Icon::Downloads,
+            Page::NowPlaying => Icon::NowPlaying,
+            Page::Queue => Icon::Queue,
+            Page::Connect => Icon::Connect,
+            Page::Settings => Icon::Settings,
+            Page::Year => Icon::Insights,
         }
     }
+
+    /// Whether Noctorium's rail has it, by its `Destination`'s name.
+    fn shown(self, state: &State) -> bool {
+        let name = match self {
+            Page::NowPlaying => "NOW_PLAYING".to_string(),
+            Page::Link => "LINK".to_string(),
+            page => page.label().to_uppercase(),
+        };
+        !state.settings.desktop.hidden_pages.iter().any(|h| *h == name)
+    }
+}
+
+/// What the panel beside a page shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Panel {
+    UpNext,
+    Lyrics,
 }
 
 /// What this window keeps of its own: where it is, what is typed, and the commands drawn this frame.
@@ -65,14 +91,25 @@ pub struct View {
     pub look: Look,
     pub search: String,
     pub link: String,
-    /// Now playing's panel shows the lyrics rather than what is next.
-    pub lyrics_tab: bool,
+    /// What the panel shows, whether Now playing has it out, and whether the other pages do.
+    pub panel: Panel,
+    pub panel_open: bool,
+    pub side_open: bool,
     /// The song whose lyrics were asked for last, so they are asked for once.
     pub lyrics_asked: Option<String>,
     /// Where the seek bar is held, while it is.
     pub seeking: Option<f32>,
     /// The name being typed for a new playlist, while the Library asks for one.
     pub new_playlist: Option<String>,
+    /// The player in a small window of its own.
+    pub mini: bool,
+    /// How much of the page's foot a floating bar covers.
+    pub foot: f32,
+    /// The visualiser in place of Now playing's cover, what it hears, and what it asked for this frame.
+    pub sound_shown: bool,
+    pub sound: Sound,
+    pub wants_sound: &'static str,
+    pub year: Year,
     /// Commands from this frame, sent once it is drawn.
     pub out: Vec<Value>,
 }
@@ -85,10 +122,18 @@ impl View {
             look: Look::night(),
             search: String::new(),
             link: String::new(),
-            lyrics_tab: false,
+            panel: Panel::UpNext,
+            panel_open: true,
+            side_open: false,
             lyrics_asked: None,
             seeking: None,
             new_playlist: None,
+            mini: false,
+            foot: 0.0,
+            sound_shown: false,
+            sound: Sound::default(),
+            wants_sound: "NONE",
+            year: Year::default(),
             out: Vec::new(),
         }
     }
@@ -140,6 +185,22 @@ impl View {
         self.send("openArtist", json!({ "provider": provider, "name": name, "sourceUrl": track.source_url }));
         self.page = Page::Library;
     }
+
+    /// Whether the panel is out on this page, showing `panel`.
+    pub fn shows(&self, panel: Panel) -> bool {
+        self.panel == panel && if self.page == Page::NowPlaying { self.panel_open } else { self.side_open }
+    }
+
+    /// The bar's Queue and Lyrics buttons: `panel` out beside the page, or away again.
+    pub fn toggle_panel(&mut self, panel: Panel) {
+        let open = !self.shows(panel);
+        self.panel = panel;
+        if self.page == Page::NowPlaying {
+            self.panel_open = open;
+        } else {
+            self.side_open = open;
+        }
+    }
 }
 
 struct Toast {
@@ -156,13 +217,24 @@ struct Shared {
     /// Addresses to open and text to copy, which only the drawing thread can do.
     open: Vec<String>,
     copy: Vec<String>,
+    /// The latest of what the music sounds like, for the visualiser.
+    sound: Option<(Vec<f32>, Vec<f32>, Vec<f32>)>,
+    /// The scripts written in anything Noctorium has sent, and the typeface it was asked for.
+    scripts: Scripts,
+    typeface: Option<(String, Typeface)>,
 }
 
 pub struct App {
     client: Client,
     shared: Arc<Mutex<Shared>>,
     view: View,
-    colours: Option<Colours>,
+    settings: Option<Settings>,
+    /// The typeface's file and the scripts the window's letters are made for.
+    lettered: (Option<String>, Scripts),
+    asked_typeface: Option<String>,
+    heard: &'static str,
+    /// Where the floating bar was drawn, which is all of it that takes the pointer.
+    bar: Rect,
 }
 
 impl App {
@@ -179,13 +251,19 @@ impl App {
                 }),
                 News::Open(url) => shared.open.push(url.clone()),
                 News::Copy(text) => shared.copy.push(text.clone()),
+                News::Sound { bands, peaks, rms } => {
+                    // Drawn at the visualiser's own pace.
+                    shared.sound = Some((bands.clone(), peaks.clone(), rms.clone()));
+                    return;
+                }
+                News::Part(name, value) if name != "settings" => shared.scripts = shared.scripts.or(Scripts::of(value)),
                 _ => {}
             }
             if shared.state.apply(&news) || !matches!(news, News::Part(..) | News::Lost) {
                 repaint.request_repaint();
             }
         });
-        App { client, shared, view: View::new(address), colours: None }
+        App { client, shared, view: View::new(address), settings: None, lettered: (None, Scripts::default()), asked_typeface: None, heard: "NONE", bar: Rect::NOTHING }
     }
 
     /// Noctorium's state as this window last heard it.
@@ -195,6 +273,56 @@ impl App {
 
     pub fn page(&self) -> Page {
         self.view.page
+    }
+
+    /// One of WIRE.md's commands, for the tests.
+    pub fn command(&self, kind: &str, fields: Value) {
+        self.client.send(kind, fields);
+    }
+
+    /// Opens on the page the window was closed on.
+    fn remember(&mut self, storage: Option<&dyn eframe::Storage>) {
+        let last = storage.and_then(|s| s.get_string("page"));
+        if let Some(page) = Page::ALL.into_iter().find(|p| Some(p.label()) == last.as_deref()) {
+            self.view.page = page;
+        }
+    }
+
+    /// The colours, corners, text size and typeface, set again only when Noctorium's change.
+    fn dress(&mut self, ctx: &egui::Context, state: &State, scripts: Scripts, typeface: Option<&(String, Typeface)>) {
+        let settings = &state.settings;
+        let wanted = settings.desktop.font_file.clone();
+        if self.settings.as_ref() != Some(settings) && state.connected {
+            look::set_scales(settings);
+            self.view.look = Look::of(&settings.colours);
+            self.view.look.apply(ctx, settings.animations);
+            icons::set_icon_set(&settings.icon_set);
+            self.settings = Some(settings.clone());
+        }
+        if self.asked_typeface != wanted {
+            self.asked_typeface = wanted.clone();
+            if let Some(file) = wanted.clone() {
+                let (shared, address, ctx, bold) = (self.shared.clone(), self.view.address.clone(), ctx.clone(), settings.desktop.font_bold_file.clone());
+                let _ = std::thread::Builder::new().name("typeface".into()).spawn(move || {
+                    let fetch = |file: &str| {
+                        let url = noctorium_client::font_address(&address, file)?;
+                        ehttp::fetch_blocking(&ehttp::Request::get(url)).ok().filter(|r| r.ok && r.bytes.len() > 1000).map(|r| r.bytes)
+                    };
+                    if let Some(regular) = fetch(&file) {
+                        let bold = bold.as_deref().and_then(fetch);
+                        shared.lock().unwrap_or_else(|e| e.into_inner()).typeface = Some((file, (regular, bold)));
+                        ctx.request_repaint();
+                    }
+                });
+            }
+        }
+        // The system's own until the chosen one has come.
+        let chosen = typeface.filter(|(file, _)| Some(file) == wanted.as_ref());
+        let lettered = (chosen.map(|c| c.0.clone()), scripts);
+        if self.lettered != lettered {
+            look::fonts(ctx, chosen.map(|c| &c.1), scripts);
+            self.lettered = lettered;
+        }
     }
 }
 
@@ -236,20 +364,31 @@ fn open_window(address: String, renderer: eframe::Renderer) -> Result<(), String
         options,
         Box::new(move |cc| {
             prepare(&cc.egui_ctx);
-            Ok(Box::new(App::new(cc.egui_ctx.clone(), address)))
+            let mut app = App::new(cc.egui_ctx.clone(), address);
+            app.remember(cc.storage);
+            Ok(Box::new(app))
         }),
     )
     .map_err(|e| e.to_string())
 }
 
-/// Covers, the typeface and the default look, before the first frame.
+/// The icons' loader, the typeface and the default look, before the first frame.
 pub fn prepare(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
-    look::fonts(ctx);
-    Look::night().apply(ctx);
+    look::fonts(ctx, None, Scripts::default());
+    Look::night().apply(ctx, true);
 }
 
 impl eframe::App for App {
+    /// The window's size and place are eframe's to keep; the page is added to them.
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        storage.set_string("page", self.view.page.label().to_string());
+    }
+
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let shared = self.shared.clone();
         let mut shared = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -259,82 +398,169 @@ impl eframe::App for App {
         for text in shared.copy.drain(..) {
             ctx.copy_text(text);
         }
-        let now = Instant::now();
-        shared.toasts.retain(|t| t.until > now);
-        let state = &shared.state;
-        let view = &mut self.view;
-
-        // The look follows Noctorium's, re-applied only when it changes.
-        if self.colours.as_ref() != Some(&state.settings.colours) && state.connected {
-            view.look = Look::of(&state.settings.colours);
-            view.look.apply(ctx);
-            self.colours = Some(state.settings.colours.clone());
+        if let Some((bands, peaks, rms)) = shared.sound.take() {
+            (self.view.sound.bands, self.view.sound.peaks, self.view.sound.rms) = (bands, peaks, rms);
         }
-        icons::set_icon_set(&state.settings.icon_set);
+        let clock = Instant::now();
+        shared.toasts.retain(|t| t.until > clock);
+        let shared = &*shared;
+        let state = &shared.state;
+        self.dress(ctx, state, shared.scripts, shared.typeface.as_ref());
         let title = match state.current() {
             Some(t) if state.playback.status == "playing" => format!("{} · {} — {TITLE}", t.title, t.artist_line),
             _ => TITLE.to_string(),
         };
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        if ctx.input(|i| i.viewport().title.as_deref() != Some(&title)) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        }
 
-        let look = view.look;
-        egui::TopBottomPanel::bottom("bar")
-            .exact_height(74.0)
-            .frame(egui::Frame::new().fill(look.page))
-            .show_separator_line(false)
-            .show(ctx, |ui| widgets::player_bar(ui, view, state));
+        let look = self.view.look;
+        self.view.wants_sound = "NONE";
+        let top = state.settings.desktop.bar_position == "TOP";
+        let (tall, floats) = (bars::height(state), bars::floats(state) && state.connected);
         egui::SidePanel::left("rail")
             .exact_width(196.0)
             .resizable(false)
             .show_separator_line(false)
-            .frame(egui::Frame::new().fill(look.page).inner_margin(egui::Margin::symmetric(16, 18)))
-            .show(ctx, |ui| rail(ui, view, state));
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(look.page).inner_margin(egui::Margin { left: 16, right: 32, top: 0, bottom: 0 }))
+            .frame(egui::Frame::new().fill(look.page).inner_margin(egui::Margin { left: 16, right: 16, top: 18, bottom: 12 }))
+            .show(ctx, |ui| rail(ui, &mut self.view, state));
+        if !floats {
+            let panel = if top { egui::TopBottomPanel::top("bar") } else { egui::TopBottomPanel::bottom("bar") };
+            panel.exact_height(tall).frame(egui::Frame::new().fill(look.page)).show_separator_line(false).show(ctx, |ui| {
+                let rect = ui.max_rect();
+                bars::show(ui, &mut self.view, state, rect);
+            });
+        }
+        let page = self.view.page;
+        if self.view.side_open && page != Page::NowPlaying && state.connected {
+            egui::SidePanel::right("beside")
+                .exact_width(340.0)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::new().fill(look.panel).inner_margin(18))
+                .show(ctx, |ui| match state.current().cloned() {
+                    Some(track) => {
+                        now::panel_song(ui, &mut self.view, &track);
+                        now::panel(ui, &mut self.view, state, &track);
+                    }
+                    None => widgets::empty(ui, &look, "Nothing playing", "Choose a song, and what follows it shows here."),
+                });
+        }
+        self.view.foot = if floats && !top { tall } else { 0.0 };
+        let inset = if floats && top { tall as i8 } else { 0 };
+        let margin = if page == Page::NowPlaying { egui::Margin::ZERO } else { egui::Margin { left: 16, right: 32, top: inset, bottom: 0 } };
+        let area = egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(look.page).inner_margin(margin))
             .show(ctx, |ui| {
                 if !state.connected {
                     waiting(ui, &look);
                 } else {
-                    pages::show(ui, view, state);
+                    // A page fades in as it is opened.
+                    let came = fade(ui.ctx(), page, state.settings.animations);
+                    ui.set_opacity(came);
+                    pages::show(ui, &mut self.view, state);
+                }
+            })
+            .response
+            .rect;
+        if floats {
+            let place = if top { Rect::from_min_size(area.min, vec2(area.width(), tall)) } else { Rect::from_min_max(pos2(area.left(), area.bottom() - tall), area.max) };
+            let at = if place.contains_rect(self.bar) { self.bar.min } else { place.min };
+            egui::Area::new(egui::Id::new("bar")).order(egui::Order::Middle).fixed_pos(at).constrain(false).show(ctx, |ui| {
+                ui.set_clip_rect(place);
+                self.bar = bars::show(ui, &mut self.view, state, place);
+                ui.allocate_rect(self.bar, Sense::hover());
+            });
+        }
+        toasts(ctx, &look, &shared.toasts, if top { 20.0 } else { tall + 16.0 });
+        if self.view.mini {
+            let window = egui::ViewportBuilder::default()
+                .with_title("Noctorium — mini player")
+                .with_inner_size([400.0, 140.0])
+                .with_resizable(false)
+                .with_always_on_top()
+                .with_icon(widgets::app_icon());
+            ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("mini"), window, |ctx, _| {
+                egui::CentralPanel::default().frame(egui::Frame::new().fill(look.page)).show(ctx, |ui| bars::mini_player(ui, &mut self.view, state));
+                if ctx.input(|i| i.viewport().close_requested()) {
+                    self.view.mini = false;
                 }
             });
-        toasts(ctx, &look, &shared.toasts);
+        }
 
-        for command in view.out.drain(..) {
+        if self.heard != self.view.wants_sound {
+            self.heard = self.view.wants_sound;
+            self.view.send("analysis", json!({ "kind": self.heard }));
+        }
+        for command in self.view.out.drain(..) {
             self.client.command(command);
         }
-        // The position moves on between messages, and a toast leaves by itself.
-        if state.playback.status == "playing" || !shared.toasts.is_empty() {
-            ctx.request_repaint_after(Duration::from_millis(250));
+        // Drawn again only for what moves, and not at all while nobody can see it.
+        let hidden = ctx.input(|i| i.viewport().minimized == Some(true)) && !self.view.mini;
+        if hidden {
+            return;
+        }
+        if state.playback.status == "playing" {
+            ctx.request_repaint_after(next_move(state, ctx.screen_rect().width() * ctx.pixels_per_point()));
+        }
+        if let Some(first) = shared.toasts.iter().map(|t| t.until).min() {
+            ctx.request_repaint_after(first.saturating_duration_since(clock) + Duration::from_millis(5));
         }
     }
 }
 
+/// How long until the seek bar or its clock next looks different, `wide` pixels across at most.
+fn next_move(state: &State, wide: f32) -> Duration {
+    if seekbar::moves(state) {
+        return Duration::from_millis(33);
+    }
+    let a_pixel = seekbar::duration(state) as f32 / wide.max(1.0);
+    let a_second = 1005 - state.position_ms() % 1000;
+    Duration::from_millis((a_pixel.max(250.0) as u64).min(a_second))
+}
+
+/// 0 to 1 over the first moment on `page`.
+fn fade(ctx: &egui::Context, page: Page, moving: bool) -> f32 {
+    let id = egui::Id::new("page-since");
+    let now = ctx.input(|i| i.time);
+    let (last, since) = ctx.data(|d| d.get_temp::<(Page, f64)>(id)).unwrap_or((page, f64::MIN));
+    let since = if last == page { since } else { now };
+    ctx.data_mut(|d| d.insert_temp(id, (page, since)));
+    let along = ((now - since) / 0.16).clamp(0.0, 1.0) as f32;
+    if !moving {
+        return 1.0;
+    }
+    if along < 1.0 {
+        ctx.request_repaint();
+    }
+    along
+}
+
 /// Before Noctorium has answered, or while it is gone: the window connects again by itself.
 fn waiting(ui: &mut egui::Ui, look: &Look) {
-    ui.centered_and_justified(|ui| {
-        ui.vertical_centered(|ui| {
-            ui.add_space(ui.available_height() / 2.0 - 40.0);
-            ui.spinner();
-            ui.label(RichText::new("Waiting for Noctorium…").font(look::bold(18.0)).color(look.text));
-            ui.label(RichText::new("This window shows Noctorium, which plays. It connects again by itself.").color(look.subtext));
-        });
+    ui.vertical_centered(|ui| {
+        ui.add_space(ui.available_height() / 2.0 - 40.0);
+        ui.spinner();
+        ui.add_space(8.0);
+        ui.label(RichText::new("Waiting for Noctorium…").font(look::bold(18.0)).color(look.text));
+        ui.label(RichText::new("This window shows Noctorium, which plays. It connects again by itself.").color(look.subtext));
     });
 }
 
 /// The rail: the mark, the pages, PLAYING, the playlists (pinned first, then liked, with their services' badges), and
-/// Settings at the foot.
+/// Settings at the foot where Home does not have it.
 fn rail(ui: &mut egui::Ui, view: &mut View, state: &State) {
     let look = view.look;
+    let compact = ui.available_height() < 640.0;
+    ui.spacing_mut().item_spacing.y = 0.0;
     ui.horizontal(|ui| {
         widgets::mark(ui, 34.0);
         ui.add_space(9.0);
         ui.label(RichText::new("Noctorium").font(look::bold(19.0)).color(look.text));
     });
-    let compact = ui.available_height() < 600.0;
-    ui.add_space(if compact { 14.0 } else { 26.0 });
+    ui.add_space(if compact { 14.0 } else { 24.0 });
     let item = |ui: &mut egui::Ui, view: &mut View, page: Page| {
-        if nav_item(ui, &look, page, view.page == page, compact).clicked() {
+        if page.shown(state) && nav_item(ui, &look, page, view.page == page, compact).clicked() {
             view.page = page;
         }
     };
@@ -346,18 +572,16 @@ fn rail(ui: &mut egui::Ui, view: &mut View, state: &State) {
     for page in [Page::NowPlaying, Page::Queue, Page::Connect] {
         item(ui, view, page);
     }
-    ui.add_space(if compact { 10.0 } else { 18.0 });
-    heading(ui, &look, "PLAYLISTS");
-    let settings_height = if compact { 36.0 } else { 48.0 };
-    let pinned = &state.library.pinned;
-    egui::ScrollArea::vertical()
-        .id_salt("rail-playlists")
-        .max_height((ui.available_height() - settings_height).max(0.0))
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
+    let settings_here = !matches!(state.settings.settings_button.as_str(), "" | "home");
+    let foot = if settings_here { if compact { 36.0 } else { 52.0 } } else { 0.0 };
+    if state.settings.desktop.sidebar_playlists.unwrap_or(true) {
+        ui.add_space(if compact { 10.0 } else { 18.0 });
+        heading(ui, &look, "PLAYLISTS");
+        let pinned = &state.library.pinned;
+        let height = (ui.available_height() - foot).max(0.0);
+        egui::ScrollArea::vertical().id_salt("rail-playlists").max_height(height).auto_shrink([false, false]).show(ui, |ui| {
             for local in &state.library.local {
-                let first = local.tracks.first();
-                let cover = view.cover(first.and_then(|t| t.artwork_url.as_deref()));
+                let cover = view.cover(local.artwork_url.as_deref().or(local.tracks.first().and_then(|t| t.artwork_url.as_deref())));
                 let is_pinned = pinned.contains(&format!("local:{}", local.id));
                 if widgets::sidebar_playlist(ui, &look, cover, &local.title, None, is_pinned, false, compact).clicked() {
                     view.open_local(&local.id);
@@ -371,36 +595,73 @@ fn rail(ui: &mut egui::Ui, view: &mut View, state: &State) {
                 }
             }
             if state.library.loading && state.library.playlists.is_empty() && state.library.local.is_empty() {
-                ui.label(RichText::new("   Loading…").size(12.0).color(look.subtext));
+                ui.label(RichText::new("   Loading…").font(look::regular(12.0)).color(look.subtext));
             }
         });
-    ui.with_layout(Layout::bottom_up(Align::Min), |ui| item(ui, view, Page::Settings));
+    }
+    if settings_here {
+        ui.with_layout(Layout::bottom_up(Align::Min), |ui| item(ui, view, Page::Settings));
+    }
 }
 
 fn heading(ui: &mut egui::Ui, look: &Look, text: &str) {
     ui.horizontal(|ui| {
         ui.add_space(12.0);
-        ui.label(RichText::new(text).font(look::bold(10.0)).color(look.subtext.gamma_multiply(0.6)));
+        ui.label(RichText::new(text).font(look::bold(10.0)).extra_letter_spacing(1.0).color(look.subtext.gamma_multiply(0.6)));
     });
     ui.add_space(6.0);
 }
 
 /// One of the rail's pages, as `NavItem`: lit with the accent's wash when it is the page shown.
 fn nav_item(ui: &mut egui::Ui, look: &Look, page: Page, selected: bool, compact: bool) -> egui::Response {
-    let height = if compact { 32.0 } else { 44.0 };
+    let height = if compact { 34.0 } else { 52.0 };
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
-    let rect = rect.shrink2(vec2(0.0, 2.0));
-    if selected {
-        ui.painter().rect_filled(rect, 10.0, look.wash(0.32));
-    } else if response.hovered() {
-        ui.painter().rect_filled(rect, 10.0, look.raised);
-    }
-    let colour = if selected { look.accent } else { look.subtext };
-    let left = rect.left() + 12.0;
-    ui.painter().text(egui::pos2(left + 11.0, rect.center().y), egui::Align2::CENTER_CENTER, page.symbol(), look::regular(18.0), colour);
-    let font = if selected { look::bold(14.0) } else { look::regular(14.0) };
-    ui.painter().text(egui::pos2(left + 34.0, rect.center().y), egui::Align2::LEFT_CENTER, page.label(), font, colour);
+    let rect = rect.shrink2(vec2(0.0, if compact { 1.0 } else { 3.0 }));
+    let on = ui.ctx().animate_bool(response.id, selected);
+    let hover = ui.ctx().animate_bool(response.id.with("hover"), response.hovered());
+    ui.painter().rect_filled(rect, look::corner(11.0), look.ink(0.06 * hover * (1.0 - on)));
+    ui.painter().rect_filled(rect, look::corner(11.0), look.accent.gamma_multiply(0.2 * on));
+    let colour = look::mix(look.subtext, look.accent, on);
+    let side = if compact { 20.0 } else { 24.0 };
+    let place = Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(side));
+    icons::paint(ui.painter(), place, page.icon(), colour);
+    let size = if compact { 14.0 } else { 16.0 };
+    let font = if selected { look::semibold(size) } else { look::regular(size) };
+    line(ui.painter(), pos2(rect.left() + 48.0, rect.center().y), page.label(), font, colour, rect.width() - 52.0);
     labelled(&response, page.label());
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The listener's own picture, or the first letter of their name.
+pub fn avatar(ui: &mut egui::Ui, view: &View, state: &State, size: f32) -> egui::Response {
+    let look = view.look;
+    let account = state.raw.get("account").unwrap_or(&Value::Null);
+    let signed_in = account["signedIn"].as_bool().unwrap_or(false);
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    let picture = account["avatar"].as_str().filter(|_| signed_in).and_then(|a| view.cover(Some(a)));
+    let name = account["name"].as_str().or(account["username"].as_str()).unwrap_or_default();
+    match (picture, name.chars().next().filter(|_| signed_in)) {
+        (Some(url), _) => {
+            // Round whatever the corners are set to.
+            let px = (size * ui.ctx().pixels_per_point()).round() as u32;
+            match crate::covers::texture(ui.ctx(), &url, px, px) {
+                Some(texture) => widgets::paint_texture(ui.painter(), rect, texture, size / 2.0, Color32::WHITE),
+                None => paint_cover(ui, &look, None, rect, 100.0, Icon::Person),
+            }
+        }
+        (None, Some(letter)) => {
+            ui.painter().circle_filled(rect.center(), size / 2.0, look.wash(0.4));
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, letter.to_uppercase(), look::bold(size * 0.45), look.text);
+        }
+        _ => {
+            ui.painter().circle_filled(rect.center(), size / 2.0, look.ink(0.1));
+            icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(size * 0.6)), Icon::Person, look.subtext);
+        }
+    }
+    if response.hovered() {
+        ui.painter().circle_stroke(rect.center(), size / 2.0, egui::Stroke::new(2.0_f32, look.accent));
+    }
+    labelled(&response, "Your account");
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -409,42 +670,36 @@ pub fn labelled(response: &egui::Response, label: &str) {
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
 }
 
-/// Noctorium's notices, in the corner above the player bar.
-fn toasts(ctx: &egui::Context, look: &Look, toasts: &[Toast]) {
+/// Noctorium's notices, in the corner clear of the player bar.
+fn toasts(ctx: &egui::Context, look: &Look, toasts: &[Toast], up: f32) {
     if toasts.is_empty() {
         return;
     }
-    egui::Area::new(egui::Id::new("toasts"))
-        .anchor(egui::Align2::RIGHT_BOTTOM, vec2(-20.0, -90.0))
-        .order(egui::Order::Foreground)
-        .show(ctx, |ui| {
-            for toast in toasts {
-                egui::Frame::new()
-                    .fill(look.card)
-                    .stroke(egui::Stroke::new(1.0_f32, if toast.error { look.error } else { look.line }))
-                    .corner_radius(10)
-                    .inner_margin(egui::Margin::symmetric(14, 10))
-                    .show(ui, |ui| {
-                        ui.set_max_width(360.0);
-                        let colour = if toast.error { look.error } else { look.text };
-                        ui.label(RichText::new(&toast.text).color(colour));
-                    });
-                ui.add_space(6.0);
-            }
-        });
+    egui::Area::new(egui::Id::new("toasts")).anchor(egui::Align2::RIGHT_BOTTOM, vec2(-20.0, -up)).order(egui::Order::Foreground).show(ctx, |ui| {
+        for toast in toasts {
+            egui::Frame::new()
+                .fill(look.card)
+                .stroke(egui::Stroke::new(1.0_f32, if toast.error { look.error } else { look.line }))
+                .corner_radius(look::radius(10.0))
+                .inner_margin(egui::Margin::symmetric(14, 10))
+                .show(ui, |ui| {
+                    ui.set_max_width(360.0);
+                    let colour = if toast.error { look.error } else { look.text };
+                    ui.label(RichText::new(&toast.text).color(colour));
+                });
+            ui.add_space(6.0);
+        }
+    });
 }
 
 /// A small round icon button, as the Kotlin bar's `IconButton`: lit when `active`.
 pub fn icon_button(ui: &mut egui::Ui, look: &Look, icon: Icon, size: f32, active: bool, hint: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-    if response.hovered() {
-        ui.painter().circle_filled(rect.center(), size / 2.0, look.raised);
-    }
-    let colour = if active { look.accent } else if response.hovered() { look.text } else { look.subtext };
-    icons::paint(ui.painter(), egui::Rect::from_center_size(rect.center(), Vec2::splat(size * 0.52)), icon, colour);
-    if active {
-        ui.painter().circle_filled(rect.center_bottom() + vec2(0.0, -2.0), 2.0, look.accent);
-    }
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    let press = if response.is_pointer_button_down_on() { 0.06 } else { 0.0 };
+    ui.painter().circle_filled(rect.center(), size / 2.0, look.ink(0.08 * hover + press));
+    let colour = if active { look.accent } else { look::mix(look.subtext, look.text, hover) };
+    icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat((size * 0.54).round())), icon, colour);
     labelled(&response, hint);
     response.on_hover_text(hint)
 }
@@ -452,13 +707,13 @@ pub fn icon_button(ui: &mut egui::Ui, look: &Look, icon: Icon, size: f32, active
 /// The filled round button for play and pause.
 pub fn play_button(ui: &mut egui::Ui, look: &Look, playing: bool, busy: bool, size: f32) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-    let fill = if response.hovered() { look::mix(look.accent, Color32::WHITE, 0.12) } else { look.accent };
-    ui.painter().circle_filled(rect.center(), size / 2.0, fill);
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    ui.painter().circle_filled(rect.center(), size / 2.0, look::mix(look.accent, Color32::WHITE, 0.12 * hover));
+    let inside = Rect::from_center_size(rect.center(), Vec2::splat((size * 0.54).round()));
     if busy {
-        egui::Spinner::new().size(size * 0.42).color(look.on_accent).paint_at(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(size * 0.42)));
+        egui::Spinner::new().size(size * 0.42).color(look.on_accent).paint_at(ui, inside);
     } else {
-        let icon = if playing { Icon::Pause } else { Icon::Play };
-        icons::paint(ui.painter(), egui::Rect::from_center_size(rect.center(), Vec2::splat(size * 0.5)), icon, look.on_accent);
+        icons::paint(ui.painter(), inside, if playing { Icon::Pause } else { Icon::Play }, look.on_accent);
     }
     labelled(&response, if playing { "Pause" } else { "Play" });
     response.on_hover_text(if playing { "Pause" } else { "Play" })

@@ -274,6 +274,34 @@ pub struct Settings {
     pub version: String,
     /// Served by the desktop app to its front-ends.
     pub desktop_app: bool,
+    /// The desktop's player bar: `INLINE`, `STACKED`...
+    pub player_bar_style: String,
+    pub taskbar_clock: bool,
+    pub playback_speed: f32,
+    /// Where Settings is reached from: `home`, `sidebar`...
+    pub settings_button: String,
+    /// How the desktop app is set out; missing from a Noctorium before 0.76.0.
+    pub desktop: Desktop,
+}
+
+/// How the desktop app is set out: its writing, corners, player bar buttons and Now playing.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Desktop {
+    pub font: String,
+    /// The typeface's files, from `/api/font/<file>`; none for the system's own.
+    pub font_file: Option<String>,
+    pub font_bold_file: Option<String>,
+    pub font_scale: Option<f32>,
+    pub text_scale: Option<f32>,
+    pub corner_scale: Option<f32>,
+    /// `TOP` or `BOTTOM`.
+    pub bar_position: String,
+    pub hidden_buttons: Vec<String>,
+    pub shown_buttons: Vec<String>,
+    pub now_playing_layout: String,
+    pub sidebar_playlists: Option<bool>,
+    pub hidden_pages: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
