@@ -199,7 +199,13 @@ pub fn page(ctx: Ctx, page: Page) -> AnyView {
     }
 }
 
-/// The sidebar, as the app has it: the name and mark, the pages, PLAYING, PLAYLISTS, and Settings at the foot.
+/// Whether Settings opens from Home, as the app's Settings button setting has it, or from the sidebar.
+fn settings_on_home(ctx: Ctx) -> bool {
+    ctx.s(|s| matches!(s.settings.settings_button.as_str(), "" | "home"))
+}
+
+/// The sidebar, as the app has it: the name and mark, the pages, PLAYING, PLAYLISTS, and Settings at the foot
+/// when it is not on Home.
 pub fn rail(ctx: Ctx) -> impl IntoView {
     let nav = move |page: Page, title: &'static str, name: &'static str| {
         let on = move || {
@@ -254,7 +260,7 @@ pub fn rail(ctx: Ctx) -> impl IntoView {
             {nav(Page::Connect, "Connect", "connect")}
             <div class="group">"PLAYLISTS"</div>
             <div class="playlists">{playlists}</div>
-            {nav(Page::Settings, "Settings", "settings")}
+            {move || { ctx.watch("settings"); (!settings_on_home(ctx)).then(|| nav(Page::Settings, "Settings", "settings")) }}
         </nav>
     }
 }
@@ -348,6 +354,7 @@ fn home(ctx: Ctx) -> AnyView {
     let body = move || {
         ctx.watch("home");
         ctx.watch("queue");
+        ctx.watch("settings");
         let (home, radio) = ctx.s(|s| (s.home.clone(), s.queue.radio.clone().unwrap_or_default()));
         let hour = js_sys::Date::new_0().get_hours();
         let filter = if home.filter.is_empty() { "all".to_string() } else { home.filter.clone() };
@@ -373,6 +380,7 @@ fn home(ctx: Ctx) -> AnyView {
         view! {
             <div class="head">
                 <h1 class="grow">{greeting(hour)}</h1>
+                {settings_on_home(ctx).then(|| round("settings", "Settings", || false, move || ctx.go(Page::Settings)))}
                 // The year in review, through December as the app has it.
                 {(js_sys::Date::new_0().get_month() == 11).then(|| view! { <button class="chip" on:click=move |_| ctx.send("showWindow", json!({ "page": "year" }))>"Your year"</button> })}
                 {account(ctx)}
@@ -548,6 +556,7 @@ fn library(ctx: Ctx) -> AnyView {
             {empty}
         }
     };
+    let naming = RwSignal::new(false);
     view! {
         <div class="page">
             <div class="head">
@@ -555,9 +564,24 @@ fn library(ctx: Ctx) -> AnyView {
                     <h1>"Your library"</h1>
                     <p class="subtle">"Playlists you made or imported here, and playlists from your accounts and the links you follow."</p>
                 </div>
+                {button("New playlist", true, move || naming.update(|n| *n = !*n))}
                 {button("Paste link", false, move || ctx.go(Page::Link))}
                 {round("refresh", "Reload playlists", || false, move || ctx.send("refreshLibrary", json!({ "force": true })))}
             </div>
+            {move || naming.get().then(|| view! {
+                <input class="entry" autofocus aria-label="The new playlist's name" placeholder="The playlist's name, then Enter"
+                    on:keydown=move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
+                        "Enter" => {
+                            let title = event_target_value(&ev).trim().to_string();
+                            if !title.is_empty() {
+                                ctx.send("createPlaylist", json!({ "title": title }));
+                                naming.set(false);
+                            }
+                        }
+                        "Escape" => naming.set(false),
+                        _ => {}
+                    } />
+            })}
             {body}
         </div>
     }

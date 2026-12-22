@@ -315,6 +315,8 @@ public sealed partial class MainWindow
         card.Width = size;
         var button = Plain(card, open, new Thickness(6));
         button.HorizontalAlignment = HorizontalAlignment.Left;
+        // One line of title or two, the covers stay in a row.
+        button.VerticalAlignment = VerticalAlignment.Top;
         AutomationProperties.SetName(button, title);
         return button;
     }

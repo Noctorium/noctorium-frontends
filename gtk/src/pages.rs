@@ -322,6 +322,21 @@ impl App {
         words.append(&label("Your library", "title-1"));
         words.append(&label("Playlists you made or imported here, and playlists from your accounts and the links you follow.", "subtle"));
         head.append(&words);
+        let name = gtk::Entry::builder().placeholder_text("The playlist's name").build();
+        let naming = gtk::Popover::builder().child(&name).build();
+        let new = gtk::MenuButton::builder().label("New playlist").popover(&naming).valign(gtk::Align::Center).build();
+        let (app, over) = (self.clone(), naming.downgrade());
+        name.connect_activate(move |name| {
+            let title = name.text().trim().to_string();
+            if !title.is_empty() {
+                app.send("createPlaylist", json!({ "title": title }));
+                name.set_text("");
+                if let Some(over) = over.upgrade() {
+                    over.popdown();
+                }
+            }
+        });
+        head.append(&new);
         let paste = text_button("Paste link", "");
         let app = self.clone();
         paste.connect_clicked(move |_| app.go(Page::Link));
