@@ -204,10 +204,27 @@ pub fn hbox(spacing: i32) -> gtk::Box {
     gtk::Box::new(gtk::Orientation::Horizontal, spacing)
 }
 
+/// `picture` in a frame `size` square. A picture asks for its own size, so the frame is measured without it.
+fn framed(picture: &gtk::Picture, size: i32, round: bool) -> gtk::Widget {
+    picture.set_content_fit(gtk::ContentFit::Cover);
+    let space = hbox(0);
+    space.set_size_request(size, size);
+    let frame = gtk::Overlay::builder().child(&space).overflow(gtk::Overflow::Hidden).build();
+    frame.add_css_class("cover");
+    if round {
+        frame.add_css_class("round-cover");
+    }
+    frame.set_valign(gtk::Align::Center);
+    frame.set_halign(gtk::Align::Start);
+    frame.add_overlay(picture);
+    frame.upcast()
+}
+
 /// A round button with a symbolic icon and what it does as its tooltip.
 pub fn icon_button(icon: &str, tip: &str) -> gtk::Button {
     let button = gtk::Button::builder().icon_name(icon).tooltip_text(tip).build();
     button.add_css_class("round");
+    button.set_valign(gtk::Align::Center);
     button
 }
 
@@ -422,6 +439,7 @@ impl App {
         }
         let page = self.page.get();
         for (shown, button) in self.nav.borrow().iter() {
+            button.set_visible(*shown != Page::Settings || !self.settings_on_home());
             if *shown == page || (page == Page::Playlist && *shown == Page::Library) {
                 button.add_css_class("on");
             } else {
@@ -450,11 +468,18 @@ impl App {
         self.content.append(&widget);
     }
 
+    /// Whether Settings is Home's gear rather than the sidebar's last row, as Noctorium's own setting has it.
+    pub fn settings_on_home(&self) -> bool {
+        matches!(self.state.borrow().settings.settings_button.as_str(), "" | "home")
+    }
+
     /// The sidebar, as the app has it: the name and mark, the pages, PLAYING, PLAYLISTS, and Settings at the foot.
     fn rail(self: &Rc<Self>) -> gtk::Widget {
         let rail = vbox(2);
         rail.add_css_class("sidebar");
         rail.set_size_request(232, -1);
+        // The playlists fill the height and would take half the width with it.
+        rail.set_hexpand(false);
         let brand = hbox(10);
         brand.add_css_class("brand");
         if let Ok(mark) = gdk::Texture::from_bytes(&glib::Bytes::from_static(MARK)) {
@@ -522,24 +547,8 @@ impl App {
     /// A cover, `size` square, through Noctorium; round for an artist.
     pub fn cover(&self, artwork: Option<&str>, size: i32, round: bool) -> gtk::Widget {
         let picture = gtk::Picture::new();
-        picture.set_content_fit(gtk::ContentFit::Cover);
-        picture.set_can_shrink(true);
-        picture.set_hexpand(true);
-        picture.set_vexpand(true);
-        let frame = hbox(0);
-        frame.add_css_class("cover");
-        if round {
-            frame.add_css_class("round-cover");
-        }
-        frame.set_overflow(gtk::Overflow::Hidden);
-        frame.set_size_request(size, size);
-        frame.set_hexpand(false);
-        frame.set_vexpand(false);
-        frame.set_valign(gtk::Align::Center);
-        frame.set_halign(gtk::Align::Start);
-        frame.append(&picture);
         self.covers.show(&picture, artwork);
-        frame.upcast()
+        framed(&picture, size, round)
     }
 
     /// Noctorium's Inline player bar: the controls, like, the song, the seek bar, and lyrics, queue and volume.
@@ -570,14 +579,8 @@ impl App {
         row.append(&next);
         row.append(&bar.repeat);
         row.append(&bar.like);
-        let frame = hbox(0);
-        frame.add_css_class("cover");
-        frame.set_overflow(gtk::Overflow::Hidden);
-        frame.set_size_request(44, 44);
-        frame.set_valign(gtk::Align::Center);
-        frame.append(&bar.cover);
         let song = hbox(10);
-        song.append(&frame);
+        song.append(&framed(&bar.cover, 44, false));
         let words = vbox(0);
         words.set_valign(gtk::Align::Center);
         words.append(&bar.title);
@@ -682,9 +685,6 @@ impl Bar {
         let artist = label("", "subtle");
         artist.set_max_width_chars(26);
         let cover = gtk::Picture::new();
-        cover.set_content_fit(gtk::ContentFit::Cover);
-        cover.set_can_shrink(true);
-        cover.set_hexpand(true);
         Bar {
             play,
             shuffle: icon_button("media-playlist-shuffle-symbolic", "Shuffle"),

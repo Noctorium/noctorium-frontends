@@ -97,6 +97,8 @@ impl App {
         inside.append(&self.cover(art, 150, round));
         let title = label(title, "");
         title.set_max_width_chars(17);
+        title.set_wrap(true);
+        title.set_lines(2);
         inside.append(&title);
         let sub = label(sub, "subtle");
         sub.set_max_width_chars(17);
@@ -145,19 +147,29 @@ impl App {
         let page = page_box();
         let head = hbox(16);
         let hour = glib::DateTime::now_local().map_or(12, |t| t.hour());
-        let hello = label(greeting(hour), "title-1");
-        head.append(&hello);
+        // The greeting over the services' chips, and the gear, the year and the account beside both.
+        let hello = vbox(6);
+        hello.set_hexpand(true);
+        hello.append(&label(greeting(hour), "title-1"));
         let filters = chips();
-        filters.set_valign(gtk::Align::Center);
         let filter = if home.filter.is_empty() { "all" } else { home.filter.as_str() };
         for (id, title) in FILTERS {
             filters.append(&self.chip_sending(title, filter.eq_ignore_ascii_case(id), "filter", json!({ "filter": id })));
         }
-        filters.set_hexpand(true);
-        head.append(&filters);
+        let sideways = gtk::ScrolledWindow::builder().vscrollbar_policy(gtk::PolicyType::Never).hscrollbar_policy(gtk::PolicyType::External).child(&filters).build();
+        hello.append(&sideways);
+        head.append(&hello);
+        if self.settings_on_home() {
+            let gear = icon_button("emblem-system-symbolic", "Settings");
+            let app = self.clone();
+            gear.connect_clicked(move |_| app.go(Page::Settings));
+            head.append(&gear);
+        }
         // The year in review, through December as the app has it.
         if glib::DateTime::now_local().is_ok_and(|t| t.month() == 12) {
-            head.append(&self.chip_sending("Your year", false, "showWindow", json!({ "page": "year" })));
+            let year = self.chip_sending("Your year", false, "showWindow", json!({ "page": "year" }));
+            year.set_valign(gtk::Align::Center);
+            head.append(&year);
         }
         head.append(&self.account());
         page.append(&head);
@@ -555,6 +567,10 @@ impl App {
         record.append(&cover);
         let title = label(&track.title, "title-1");
         title.set_xalign(0.5);
+        title.set_justify(gtk::Justification::Center);
+        title.set_wrap(true);
+        title.set_lines(2);
+        title.set_max_width_chars(20);
         record.append(&title);
         let artist = label(&track.artist_line, "subtle");
         artist.set_xalign(0.5);
@@ -619,6 +635,7 @@ impl App {
                     // Lit and followed by tick(), as the song plays.
                     for line in &source.lines {
                         let words = label(&line.text, "lyric");
+                        words.set_ellipsize(gtk::pango::EllipsizeMode::None);
                         words.set_wrap(true);
                         body.append(&words);
                         sung.push((line.start_ms, words));
