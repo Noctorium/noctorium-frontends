@@ -272,6 +272,10 @@ pub fn track_menu(ui: &mut Ui, view: &mut View, state: &State, track: &Track) {
         view.with_track("like", track);
         ui.close();
     }
+    if state.queue.radio.is_some() && state.queue.tracks.iter().any(|t| t.key == track.key) && ui.button("Not for this radio").clicked() {
+        view.with_track("notForRadio", track);
+        ui.close();
+    }
     if ui.button("Pin to Home").clicked() {
         view.with_track("pin", track);
         ui.close();
@@ -280,9 +284,27 @@ pub fn track_menu(ui: &mut Ui, view: &mut View, state: &State, track: &Track) {
         view.with_track("download", track);
         ui.close();
     }
+    if state.raw.get("downloads").is_some_and(|d| d["canSaveAsMp3"] == true) && ui.button("Save as MP3").clicked() {
+        view.with_track("export", track);
+        ui.close();
+    }
     if ui.button("Copy link").clicked() {
         view.with_track("copyLink", track);
         ui.close();
+    }
+    if let Some(url) = Some(&track.source_url).filter(|u| u.starts_with("https://")) {
+        if ui.button(format!("Open on {}", marks::name(&track.provider))).clicked() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+            ui.close();
+        }
+    }
+    if let Some(mut fields) = view.within.clone() {
+        ui.separator();
+        if ui.button("Take out of this playlist").clicked() {
+            fields["track"] = crate::track_json(track);
+            view.send("removeFromPlaylist", fields);
+            ui.close();
+        }
     }
 }
 
@@ -354,6 +376,17 @@ pub fn track_row(ui: &mut Ui, view: &mut View, state: &State, track: &Track, num
     crate::app::labelled(&response, &track.title);
     response.context_menu(|ui| track_menu(ui, view, state, track));
     response.clicked()
+}
+
+/// A list of `count` rows of one height, of which only those on the screen are drawn: thousands cost what a few do.
+pub fn rows(ui: &mut Ui, count: usize, height: f32, mut draw: impl FnMut(&mut Ui, usize)) {
+    let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), height * count as f32), Sense::hover());
+    let clip = ui.clip_rect();
+    let at = |y: f32| ((y - all.top()) / height).clamp(0.0, count as f32);
+    for index in at(clip.top()).floor() as usize..at(clip.bottom()).ceil() as usize {
+        let place = Rect::from_min_size(all.min + vec2(0.0, height * index as f32), vec2(all.width(), height));
+        draw(&mut ui.new_child(egui::UiBuilder::new().id_salt(index).max_rect(place)), index);
+    }
 }
 
 /// Keeps the song on this computer, through Noctorium: a ring while it comes, a tick once it is here.

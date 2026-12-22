@@ -235,7 +235,7 @@ fn control(ui: &mut Ui, look: &Look, setting: &Setting, now: &Value) -> Option<V
             // Its own while it is dragged; Noctorium's otherwise.
             let id = ui.id().with("dragged");
             let mut value = ui.data(|d| d.get_temp::<f64>(id)).unwrap_or(now.as_f64().unwrap_or(least));
-            let slider = ui.add(egui::Slider::new(&mut value, least..=most).step_by(step).suffix(unit));
+            let slider = ui.add(egui::Slider::new(&mut value, least..=most).step_by(step).fixed_decimals(if step >= 1.0 { 0 } else { 2 }).suffix(unit));
             labelled(&slider, setting.title);
             if slider.dragged() {
                 ui.data_mut(|d| d.insert_temp(id, value));
@@ -305,7 +305,7 @@ fn chosen(ui: &mut Ui, look: &Look, setting: &Setting, raw: &Value, now: &Value)
 }
 
 /// A switch, as the app draws one. True when it was pressed.
-fn switch(ui: &mut Ui, look: &Look, on: bool, name: &str) -> bool {
+pub fn switch(ui: &mut Ui, look: &Look, on: bool, name: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(vec2(44.0, 24.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, name));
     let along = ui.ctx().animate_bool(response.id, on);

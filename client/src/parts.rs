@@ -66,6 +66,8 @@ pub struct LocalPlaylist {
     pub title: String,
     pub tracks: Vec<Track>,
     pub artwork_url: Option<String>,
+    /// The rules that choose its songs, for a smart playlist.
+    pub smart: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]

@@ -5,6 +5,7 @@ use crate::app::{avatar, icon_button, Page, View};
 use crate::icons::Icon;
 use crate::look::{self, Look};
 use crate::now::{self, small_row};
+use crate::playlists::{self, item, Dialog};
 use crate::widgets::{self, back, card, chip, chip_with, cover, empty, is_artist, page_heading, pill, playlist_line, primary, secondary, section_heading, shelf, title, track_row, Card};
 use crate::{bars, clock, look::corner, marks, year};
 use eframe::egui::{self, vec2, Align, Layout, RichText, Sense, Stroke, Ui};
@@ -27,6 +28,8 @@ pub fn show(ui: &mut Ui, view: &mut View, state: &State) {
                     Page::Downloads => downloads(ui, view, state),
                     Page::Connect => connect(ui, view, state),
                     Page::Year => year::show(ui, view, state),
+                    Page::Account => crate::social::account(ui, view, state),
+                    Page::Together => crate::social::together(ui, view, state),
                     _ => crate::settings::show(ui, view, state),
                 }
                 ui.add_space(36.0 + view.foot);
@@ -75,16 +78,11 @@ fn home(ui: &mut Ui, view: &mut View, state: &State) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let account = avatar(ui, view, state, 36.0);
             egui::Popup::menu(&account).show(|ui| {
-                for (name, page) in [("Account", "account"), ("Stats", "account")] {
-                    if ui.button(name).clicked() {
-                        view.send("showWindow", json!({ "page": page }));
-                        ui.close();
-                    }
+                for (name, page) in [("Your account", Page::Account), ("Listen together", Page::Together), ("Year in review", Page::Year)] {
+                    item(ui, name, || view.page = page);
                 }
-                if ui.button("Year in review").clicked() {
-                    view.page = Page::Year;
-                    ui.close();
-                }
+                item(ui, "Stats", || view.send("showWindow", json!({ "page": "account" })));
+                item(ui, "Keyboard shortcuts", || view.dialog = Some(Dialog::Keys));
             });
             ui.add_space(6.0);
             let on_home = matches!(state.settings.settings_button.as_str(), "" | "home");
@@ -148,7 +146,7 @@ fn home(ui: &mut Ui, view: &mut View, state: &State) {
     }
     for section in &home.sections {
         if !section.playlists.is_empty() {
-            playlist_shelf(ui, view, &section.id, &section.title, section.subtitle.as_deref(), &section.playlists);
+            playlist_shelf(ui, view, state, &section.id, &section.title, section.subtitle.as_deref(), &section.playlists);
         } else {
             track_shelf(ui, view, state, &section.id, &section.title, section.subtitle.as_deref(), &section.tracks);
         }
@@ -172,30 +170,33 @@ fn track_shelf(ui: &mut Ui, view: &mut View, state: &State, id: &str, heading: &
     });
 }
 
-fn playlist_shelf(ui: &mut Ui, view: &mut View, id: &str, heading: &str, subtitle: Option<&str>, playlists: &[Playlist]) {
+fn playlist_shelf(ui: &mut Ui, view: &mut View, state: &State, id: &str, heading: &str, subtitle: Option<&str>, playlists: &[Playlist]) {
     let look = view.look;
     section_heading(ui, &look, heading, subtitle);
     let mixed = playlists.iter().any(|p| p.provider != playlists[0].provider);
     shelf(ui, ("shelf", id), |ui| {
         for playlist in playlists {
-            playlist_card(ui, view, playlist, mixed);
+            playlist_card(ui, view, state, playlist, mixed);
         }
     });
 }
 
 /// A playlist, an album or an artist as a card, which opens it.
-fn playlist_card(ui: &mut Ui, view: &mut View, playlist: &Playlist, badge: bool) {
+fn playlist_card(ui: &mut Ui, view: &mut View, state: &State, playlist: &Playlist, badge: bool) {
     let art = view.cover(playlist.artwork_url.as_deref());
     let kind = Card { size: 172.0, song: false, round: is_artist(playlist) };
     let look = view.look;
-    if card(ui, &look, art.as_deref(), &playlist.title, &playlist_line(playlist), badge.then_some(playlist.provider.as_str()), kind).clicked() {
+    let card = card(ui, &look, art.as_deref(), &playlist.title, &playlist_line(playlist), badge.then_some(playlist.provider.as_str()), kind);
+    if card.clicked() {
         view.open_playlist(&playlist.key);
     }
+    card.context_menu(|ui| playlists::menu(ui, view, state, playlist));
 }
 
 // ----------------------------------------------------------------------------------------------------- Search
 
-const KINDS: [(&str, &str); 3] = [("MUSIC", "Music"), ("PLAYLISTS", "Playlists"), ("ARTISTS", "Artists")];
+/// What a search looks for; people only for somebody who is one of them, with a username.
+const KINDS: [(&str, &str); 5] = [("MUSIC", "Music"), ("PLAYLISTS", "Playlists"), ("ARTISTS", "Artists"), ("LYRICS", "Lyrics"), ("USERS", "Users")];
 
 const MODES: [(&str, &str); 9] = [
     ("HYBRID", "Hybrid"),
@@ -226,7 +227,8 @@ fn search(ui: &mut Ui, view: &mut View, state: &State) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("Search").font(look::bold(32.0)).color(look.text));
         ui.add_space(14.0);
-        for (name, label) in KINDS {
+        let known = state.raw.get("account").is_some_and(|a| a["username"].is_string());
+        for (name, label) in KINDS.into_iter().filter(|(name, _)| known || *name != "USERS") {
             if chip(ui, &look, label, kind == name).clicked() {
                 view.send("searchKind", json!({ "kind": name }));
             }
@@ -236,6 +238,8 @@ fn search(ui: &mut Ui, view: &mut View, state: &State) {
     let hint = match kind {
         "PLAYLISTS" => "A playlist's name or a mood: “lofi”, “gym”, “90s hits”, or !ytm, !sc for one service",
         "ARTISTS" => "An artist's name, on every service or with !ytm, !sc, !sp, !bc, !am, !dz, !td for one",
+        "LYRICS" => "A line of the words; YouTube Music finds the song",
+        "USERS" => "Somebody on Noctorium, by @username or name",
         _ => "Artists, songs, albums and playlists, or !ytm, !sc, !sp, !bc, !am, !dz, !td for one service",
     };
     let field = egui::Frame::new().fill(look.card).corner_radius(look::radius(16.0)).inner_margin(egui::Margin::symmetric(14, 10)).stroke(Stroke::new(1.0_f32, look.line)).show(ui, |ui| {
@@ -247,6 +251,9 @@ fn search(ui: &mut Ui, view: &mut View, state: &State) {
         .inner
     });
     let typed = field.inner;
+    if std::mem::take(&mut view.caret_in_search) {
+        typed.request_focus();
+    }
     if typed.changed() {
         view.send("search", json!({ "query": view.search }));
     }
@@ -255,15 +262,22 @@ fn search(ui: &mut Ui, view: &mut View, state: &State) {
     }
     ui.add_space(12.0);
     let mode = if found.mode.is_empty() { "HYBRID" } else { found.mode.as_str() };
-    egui::ScrollArea::horizontal().id_salt("modes").show(ui, |ui| {
-        ui.horizontal(|ui| {
-            for (name, label) in MODES {
-                if chip(ui, &look, label, mode == name).clicked() {
-                    view.send("searchMode", json!({ "mode": name }));
+    if kind == "USERS" {
+        let people = state.raw.get("people").cloned().unwrap_or(Value::Null);
+        return crate::social::people_found(ui, view, &people);
+    }
+    // A line of the words is looked for in YouTube Music, whatever service is chosen.
+    if kind != "LYRICS" {
+        egui::ScrollArea::horizontal().id_salt("modes").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (name, label) in MODES {
+                    if chip(ui, &look, label, mode == name).clicked() {
+                        view.send("searchMode", json!({ "mode": name }));
+                    }
                 }
-            }
+            });
         });
-    });
+    }
     ui.add_space(18.0);
     // What was searched is Noctorium's: the box takes its words when they come from elsewhere (the phone, the web page).
     if view.search.is_empty() && !found.query.is_empty() {
@@ -310,7 +324,7 @@ fn search(ui: &mut Ui, view: &mut View, state: &State) {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(16.0, 20.0);
                 for p in &shelf_lists {
-                    playlist_card(ui, view, p, true);
+                    playlist_card(ui, view, state, p, true);
                 }
             });
         }
@@ -321,7 +335,7 @@ fn search(ui: &mut Ui, view: &mut View, state: &State) {
         section_heading(ui, &look, heading, Some(&format!("From {}", services(&shelf_lists))));
         shelf(ui, "search-shelf", |ui| {
             for p in &shelf_lists {
-                playlist_card(ui, view, p, true);
+                playlist_card(ui, view, state, p, true);
             }
         });
     }
@@ -459,8 +473,11 @@ fn library(ui: &mut Ui, view: &mut View, state: &State) {
             if pill(ui, &look, Some(Icon::Link), "Paste link", None, look.accent, 40.0).clicked() {
                 view.page = Page::Link;
             }
-            if pill(ui, &look, Some(Icon::Plus), "New playlist", Some(look.accent), look.on_accent, 40.0).clicked() && view.new_playlist.is_none() {
-                view.new_playlist = Some(String::new());
+            if pill(ui, &look, Some(Icon::Plus), "New playlist", Some(look.accent), look.on_accent, 40.0).clicked() {
+                view.dialog = Some(Dialog::Name { heading: "New playlist".into(), hint: "Kept in Noctorium on this computer.".into(), yes: "Make it", text: String::new(), command: "createPlaylist", fields: json!({}) });
+            }
+            if pill(ui, &look, Some(Icon::Tune), "Smart playlist", None, look.accent, 40.0).clicked() {
+                view.dialog = Some(Dialog::Smart { of: None, name: String::new(), rules: playlists::full(&Value::Null) });
             }
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 page_heading(ui, &look, "Your library", "Playlists you made or imported here, and playlists from your accounts and the links you follow.");
@@ -468,27 +485,6 @@ fn library(ui: &mut Ui, view: &mut View, state: &State) {
         });
     });
     ui.add_space(14.0);
-    // A Noctorium playlist's name, as `NewPlaylistDialog` asks for it.
-    let mut finished = None;
-    if let Some(name) = view.new_playlist.as_mut() {
-        ui.horizontal(|ui| {
-            let field = ui.add(egui::TextEdit::singleline(name).hint_text("The playlist's name").desired_width(320.0));
-            let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if (primary(ui, &look, "Create").clicked() || entered) && !name.trim().is_empty() {
-                finished = Some(Some(name.trim().to_string()));
-            }
-            if secondary(ui, &look, "Cancel").clicked() {
-                finished = Some(None);
-            }
-        });
-        ui.add_space(14.0);
-    }
-    if let Some(made) = finished {
-        view.new_playlist = None;
-        if let Some(title) = made {
-            view.send("createPlaylist", json!({ "title": title }));
-        }
-    }
     if let Some(error) = &lib.error {
         ui.label(RichText::new(error).color(look.error));
     }
@@ -512,10 +508,12 @@ fn library(ui: &mut Ui, view: &mut View, state: &State) {
         for local in &lib.local {
             let first = local.tracks.first();
             let art = view.cover(first.and_then(|t| t.artwork_url.as_deref()));
-            let line = format!("{} • made in Noctorium", tracks_line(local.tracks.len()));
-            if list_row(ui, view, state, art, &local.title, &line, None, &format!("local:{}", local.id)).clicked() {
+            let line = if local.smart.is_some() { "Smart playlist • chosen each time it is opened".into() } else { format!("{} • made in Noctorium", tracks_line(local.tracks.len())) };
+            let row = list_row(ui, view, state, art, &local.title, &line, None, &format!("local:{}", local.id));
+            if row.clicked() {
                 view.open_local(&local.id);
             }
+            row.context_menu(|ui| playlists::local_menu(ui, view, state, local));
         }
         ui.add_space(20.0);
     }
@@ -525,9 +523,11 @@ fn library(ui: &mut Ui, view: &mut View, state: &State) {
         ui.add_space(6.0);
         for p in others {
             let art = view.cover(p.artwork_url.as_deref());
-            if list_row(ui, view, state, art, &p.title, &playlist_line(p), Some(&p.provider), &p.key).clicked() {
+            let row = list_row(ui, view, state, art, &p.title, &playlist_line(p), Some(&p.provider), &p.key);
+            if row.clicked() {
                 view.open_playlist(&p.key);
             }
+            row.context_menu(|ui| playlists::menu(ui, view, state, p));
         }
     }
     if lib.playlists.is_empty() && lib.local.is_empty() {
@@ -593,8 +593,9 @@ fn tracks_line(count: usize) -> String {
     format!("{count} {}", if count == 1 { "track" } else { "tracks" })
 }
 
-/// The head of a playlist's page: its cover, name, line, Play and Shuffle.
-fn detail_head(ui: &mut Ui, view: &View, art: Option<String>, kind: &str, name: &str, line: &str, round: bool) -> (bool, bool) {
+/// The head of a playlist's page: its cover, name, line, Play and Shuffle, and what else `more` can do to it.
+#[allow(clippy::too_many_arguments)]
+fn detail_head(ui: &mut Ui, view: &mut View, art: Option<String>, kind: &str, name: &str, line: &str, round: bool, more: impl FnOnce(&mut Ui, &mut View)) -> (bool, bool) {
     let look = view.look;
     let mut pressed = (false, false);
     ui.add_space(10.0);
@@ -610,6 +611,8 @@ fn detail_head(ui: &mut Ui, view: &View, art: Option<String>, kind: &str, name: 
             ui.horizontal(|ui| {
                 pressed.0 = pill(ui, &look, Some(Icon::Play), "Play", Some(look.accent), look.on_accent, 40.0).clicked();
                 pressed.1 = pill(ui, &look, Some(Icon::Shuffle), "Shuffle", None, look.text, 40.0).clicked();
+                let button = icon_button(ui, &look, Icon::More, 40.0, false, "More");
+                egui::Popup::menu(&button).show(|ui| more(ui, view));
             });
         });
     });
@@ -627,18 +630,16 @@ fn playlist_page(ui: &mut Ui, view: &mut View, state: &State, open: &Playlist) {
     let kind = if open.liked { "Liked songs".to_string() } else { format!("Playlist · {}", marks::name(&open.provider)) };
     let line = [open.owner_name.clone(), Some(format!("{} songs", open.track_count.unwrap_or(tracks.len() as u32)))].into_iter().flatten().collect::<Vec<_>>().join(" · ");
     let art = view.cover(open.artwork_url.as_deref().or(tracks.first().and_then(|t| t.artwork_url.as_deref())));
-    let (play, shuffle) = detail_head(ui, view, art, &kind, &open.title, &line, false);
+    let (play, shuffle) = detail_head(ui, view, art, &kind, &open.title, &line, false, |ui, view| playlists::menu(ui, view, state, open));
     if play || shuffle {
         view.send("playPlaylist", json!({ "key": open.key, "shuffle": shuffle }));
     }
     if state.library.open_loading && tracks.is_empty() {
         ui.spinner();
     }
-    for (i, track) in tracks.iter().enumerate() {
-        if track_row(ui, view, state, track, Some(i + 1)) {
-            view.send("playPlaylist", json!({ "key": open.key, "startAt": track.key }));
-        }
-        ui.add_space(7.0);
+    let within = open.editable.then(|| json!({ "key": open.key }));
+    if let Some(track) = playlists::songs(ui, view, state, tracks, within) {
+        view.send("playPlaylist", json!({ "key": open.key, "startAt": track.key }));
     }
 }
 
@@ -649,18 +650,17 @@ fn local_page(ui: &mut Ui, view: &mut View, state: &State, local: &LocalPlaylist
         return;
     }
     let art = view.cover(local.artwork_url.as_deref().or(local.tracks.first().and_then(|t| t.artwork_url.as_deref())));
-    let (play, shuffle) = detail_head(ui, view, art, "Noctorium playlist", &local.title, &format!("{} songs", local.tracks.len()), false);
+    let (play, shuffle) = detail_head(ui, view, art, if local.smart.is_some() { "Smart playlist" } else { "Noctorium playlist" }, &local.title, &format!("{} songs", local.tracks.len()), false, |ui, view| playlists::local_menu(ui, view, state, local));
     if play || shuffle {
         view.send("playLocal", json!({ "id": local.id, "shuffle": shuffle }));
     }
     if local.tracks.is_empty() {
-        ui.label(RichText::new("No songs yet: add some from any song's menu.").color(look.subtext));
+        let line = if local.smart.is_some() { "No songs match its rules yet." } else { "No songs yet: add some from any song's menu." };
+        ui.label(RichText::new(line).color(look.subtext));
     }
-    for (i, track) in local.tracks.iter().enumerate() {
-        if track_row(ui, view, state, track, Some(i + 1)) {
-            view.send("playLocal", json!({ "id": local.id, "startAt": track.key }));
-        }
-        ui.add_space(7.0);
+    let within = local.smart.is_none().then(|| json!({ "localId": local.id }));
+    if let Some(track) = playlists::songs(ui, view, state, &local.tracks, within) {
+        view.send("playLocal", json!({ "id": local.id, "startAt": track.key }));
     }
 }
 
@@ -681,7 +681,7 @@ fn artist_page(ui: &mut Ui, view: &mut View, state: &State, artist: &noctorium_c
         line.push(f.clone());
     }
     let art = view.cover(artist.picture.as_deref().or(tracks.first().and_then(|t| t.artwork_url.as_deref())));
-    let (play, shuffle) = detail_head(ui, view, art, "Artist", &artist.name, &line.join(" · "), true);
+    let (play, shuffle) = detail_head(ui, view, art, "Artist", &artist.name, &line.join(" · "), true, |ui, view| playlists::menu(ui, view, state, open));
     if play || shuffle {
         view.send("playPlaylist", json!({ "key": open.key, "shuffle": shuffle }));
     }
@@ -710,7 +710,7 @@ fn artist_page(ui: &mut Ui, view: &mut View, state: &State, artist: &noctorium_c
     }
     ui.add_space(14.0);
     for row in &artist.rows {
-        playlist_shelf(ui, view, &format!("artist-{}", row.title), &row.title, None, &row.playlists);
+        playlist_shelf(ui, view, state, &format!("artist-{}", row.title), &row.title, None, &row.playlists);
     }
 }
 
@@ -813,11 +813,12 @@ fn queue(ui: &mut Ui, view: &mut View, state: &State) {
             let more = icon_button(ui, &look, Icon::More, 40.0, false, "More");
             egui::Popup::menu(&more).show(|ui| {
                 for (label, kind) in [("Shuffle what comes after", "shuffleUpcoming"), ("Clear what comes after", "clearUpcoming")] {
-                    if ui.button(label).clicked() {
-                        view.send(kind, json!({}));
-                        ui.close();
-                    }
+                    item(ui, label, || view.send(kind, json!({})));
                 }
+                item(ui, "Save as a playlist…", || {
+                    let hint = "Every song once, in the queue's order.".into();
+                    view.dialog = Some(Dialog::Name { heading: "Save the queue".into(), hint, yes: "Save", text: String::new(), command: "saveQueue", fields: json!({}) });
+                });
             });
             for (label, kind, colour) in [("Clear", "clearQueue", look.accent), ("Clear all but this song", "clearAllButCurrent", look.subtext)] {
                 if ui.add(egui::Button::new(RichText::new(label).font(look::semibold(13.0)).color(colour)).frame(false)).clicked() {
@@ -857,14 +858,11 @@ fn queue(ui: &mut Ui, view: &mut View, state: &State) {
     let current = usize::try_from(queue.current_index).ok();
     let mut moved: Option<(usize, usize)> = None;
     egui::ScrollArea::vertical().id_salt("queue").auto_shrink([false, false]).show(ui, |ui| {
-        for (index, track) in queue.tracks.iter().enumerate() {
+        widgets::rows(ui, queue.tracks.len(), 62.0, |ui, index| {
+            let track = &queue.tracks[index];
             let playing = current == Some(index);
             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
             let fill = if playing { look.wash(0.2) } else if response.hovered() { look.raised } else { look.card.gamma_multiply(0.55) };
-            if !ui.is_rect_visible(rect) {
-                ui.add_space(6.0);
-                continue;
-            }
             ui.painter().rect_filled(rect, corner(12.0), fill);
             // A song dragged over this one would land here.
             if let Some(from) = response.dnd_hover_payload::<usize>() {
@@ -917,8 +915,7 @@ fn queue(ui: &mut Ui, view: &mut View, state: &State) {
                 view.send("jump", json!({ "index": index }));
             }
             response.context_menu(|ui| widgets::track_menu(ui, view, state, track));
-            ui.add_space(6.0);
-        }
+        });
         if !queue.suggestions.is_empty() {
             ui.add_space(18.0);
             ui.horizontal(|ui| {
@@ -1036,7 +1033,7 @@ pub fn swatch(ui: &mut Ui, look: &Look, theme: &Value, selected: bool) -> egui::
     ui.painter().rect(rect, 12.0, field("background"), Stroke::new(if selected { 2.0_f32 } else { 1.0 }, if selected { look.accent } else { look.line }), egui::StrokeKind::Inside);
     ui.painter().circle_filled(rect.left_top() + vec2(22.0, 22.0), 9.0, field("accent"));
     ui.painter().rect_filled(egui::Rect::from_min_size(rect.left_top() + vec2(40.0, 16.0), vec2(56.0, 12.0)), 4.0, field("card"));
-    ui.painter().text(rect.left_bottom() + vec2(12.0, -16.0), egui::Align2::LEFT_CENTER, theme["title"].as_str().unwrap_or_default(), look::regular(12.0), field("text"));
+    ui.painter().with_clip_rect(rect.shrink(4.0)).text(rect.left_bottom() + vec2(12.0, -16.0), egui::Align2::LEFT_CENTER, theme["title"].as_str().unwrap_or_default(), look::regular(12.0), field("text"));
     crate::app::labelled(&response, theme["title"].as_str().unwrap_or_default());
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

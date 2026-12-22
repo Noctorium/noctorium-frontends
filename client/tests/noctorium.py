@@ -9,6 +9,7 @@ import asyncio
 import colorsys
 import http
 import json
+import os
 import pathlib
 import struct
 import sys
@@ -18,6 +19,8 @@ import zlib
 
 import websockets.legacy.server as server
 
+# How many songs an open playlist has, to see how long lists are drawn; none is open otherwise.
+LONG = int(os.environ.get("NOCTORIUM_LONG", "0"))
 SONGS = [
     ("Paper Lanterns", "Harbour Lights"), ("Slow Orbit", "Mira Vale"), ("Glass Weather", "North Window"),
     ("A Longer Name Than Most Songs Have, Which Runs Over", "The Quiet Division"), ("Low Tide", "Harbour Lights"),
@@ -58,6 +61,22 @@ def parts(fixtures):
     ])
     state["search"].update(query="light", loading=False, tracks=songs[:8], playlists=lists[1:])
     state["library"].update(playlists=lists, loading=False, loaded=True, error=None, local=[{"id": "mine", "title": "Mine", "tracks": songs[:5]}])
+    state["library"]["local"].append({"id": "smart", "title": "On repeat", "tracks": [], "smart": {"rules": [{"kind": "PLAYED_AT_LEAST", "number": 3}]}})
+    if LONG:
+        state["library"]["openLocal"] = {"id": "long", "title": "A long one", "tracks": [song(i) for i in range(LONG)]}
+    state["account"].update(signedIn=True, name="Robin Vale", username="robin", avatar="https://covers.test/40.png", streams=4210, hours=231.4, friends=2, followers=3, following=2)
+    people = [
+        {"username": f"listener{i}", "name": name, "avatar": f"https://covers.test/{50 + i}.png" if i else None, "following": i < 2, "followsYou": i != 1, "friends": i == 0,
+         "line": f"@listener{i} · {line}", "followLabel": label, "about": "Mostly late at night."}
+        for i, (name, line, label) in enumerate([("Sam Hollow", "Friends", "Following"), ("Kit Marlow", "You follow them", "Following"), ("Ash Penn", "Follows you", "Follow back")])
+    ]
+    playing = {"title": songs[4]["title"], "artist": songs[4]["artistLine"], "artworkUrl": songs[4]["artworkUrl"]}
+    opened = {**people[0], "visible": True, "nowPlaying": playing, "recentPlays": [{"title": s["title"], "artist": s["artistLine"], "at": 0} for s in songs[5:8]]}
+    state["people"].update(found=people[1:], opened=opened, nobody="")
+    state["together"].update(
+        code="NIGHT-42", link="https://noctorium.xyz/listen/NIGHT-42", isHost=True, everyone=True, party=True, partyLink="https://noctorium.xyz/party/NIGHT-42",
+        members=[{"id": 1, "name": "Robin Vale", "host": True, "avatar": "https://covers.test/40.png"}, {"id": 2, "name": "Sam Hollow", "host": False}],
+    )
     state["lyrics"] = {
         "trackKey": songs[1]["key"], "loading": False, "selected": "LRCLIB",
         "sources": [{"provider": "LRCLIB", "name": "LRCLIB", "status": "found", "synced": True,

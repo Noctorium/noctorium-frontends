@@ -275,7 +275,8 @@ fn every_setting_against_noctorium() {
     click(&mut harness, "Home");
     click(&mut harness, "Settings");
     for group in ["Player", "Lyrics", "Playback", "Volume", "Home and search", "Songs kept", "Accounts", "About", "Look"] {
-        harness.get_all_by_label(group).last().expect(group).click();
+        // The group's chip: the topmost of that name right of the sidebar.
+        harness.get_all_by_label(group).filter(|n| n.rect().left() > 200.0).min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).expect(group).click();
         harness.run_steps(3);
         shot(&mut harness, &format!("settings-{group}"));
     }
@@ -330,4 +331,158 @@ fn every_setting_against_noctorium() {
     }
     println!("{changed} settings changed and put back");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Presses a key as a keyboard does, with nothing being typed in.
+fn press(harness: &mut Harness<'_, App>, modifiers: egui::Modifiers, key: egui::Key) {
+    harness.key_press_modifiers(modifiers, key);
+    harness.run_steps(3);
+}
+
+/// Playlists made, named, filled, put in order, chosen by rules and thrown away; and the keyboard. Needs songs in the queue.
+#[test]
+#[ignore]
+fn playlists_and_keys_against_noctorium() {
+    use egui::{Key, Modifiers};
+    let address = noctorium_client::address(std::env::var("NOCTORIUM_ADDRESS").ok()).expect("NOCTORIUM_ADDRESS");
+    let mut harness = Harness::builder().with_size(vec2(1280.0, 1040.0)).wgpu().with_max_steps(200).build_eframe(|cc| {
+        noctorium::app::prepare(&cc.egui_ctx);
+        App::new(cc.egui_ctx.clone(), address)
+    });
+    wait(&mut harness, "Noctorium with a queue", |s| s.connected && s.queue.tracks.len() > 2);
+    let titled = |s: &State, title: &str| s.library.local.iter().find(|l| l.title == title).cloned();
+    // Left by a run that stopped half-way.
+    for old in harness.state().state().library.local.iter().filter(|l| l.title.starts_with("Rust check")) {
+        harness.state().command("deletePlaylist", serde_json::json!({ "localId": old.id }));
+    }
+    wait(&mut harness, "none left over", |s| !s.library.local.iter().any(|l| l.title.starts_with("Rust check")));
+
+    // The queue kept as a playlist, by its dialog.
+    press(&mut harness, Modifiers::NONE, Key::Num7);
+    assert_eq!(harness.state().page(), Page::Queue);
+    harness.get_all_by_label("More").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    harness.run_steps(3);
+    harness.get_by_label("Save as a playlist…").click();
+    harness.run_steps(4);
+    harness.get_by_role(egui::accesskit::Role::TextInput).type_text("Rust check");
+    harness.run_steps(3);
+    shot(&mut harness, "do-save-queue");
+    harness.get_by_label("Save").click();
+    wait(&mut harness, "the queue kept", |s| titled(s, "Rust check").is_some_and(|l| l.tracks.len() > 2));
+    let kept = titled(&harness.state().state(), "Rust check").unwrap();
+
+    // Opened, its first song dragged to third, and the one now first taken out by its menu.
+    press(&mut harness, Modifiers::NONE, Key::Num4);
+    harness.state().command("openLocal", serde_json::json!({ "id": kept.id }));
+    wait(&mut harness, "it open", |s| s.library.open_local.as_ref().is_some_and(|l| l.id == kept.id));
+    shot(&mut harness, "do-playlist");
+    let grips: Vec<Pos2> = harness.get_all_by_label("Move this song").map(|g| g.rect().center()).collect();
+    drag(&mut harness, grips[0], grips[2]);
+    wait(&mut harness, "the first song third", |s| titled(s, "Rust check").is_some_and(|l| l.tracks[2].key == kept.tracks[0].key));
+    let first = kept.tracks[1].clone();
+    row(&harness, &first.title).click_secondary();
+    harness.run_steps(4);
+    shot(&mut harness, "do-song-menu");
+    harness.get_by_label("Take out of this playlist").click();
+    wait(&mut harness, "a song taken out", |s| titled(s, "Rust check").is_some_and(|l| !l.tracks.iter().any(|t| t.key == first.key)));
+
+    // Renamed from its page.
+    harness.get_all_by_label("More").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    harness.run_steps(3);
+    harness.get_by_label("Rename…").click();
+    harness.run_steps(4);
+    harness.get_by_role(egui::accesskit::Role::TextInput).type_text(" two");
+    harness.run_steps(2);
+    harness.get_all_by_label("Rename").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+    wait(&mut harness, "the new name", |s| s.library.local.iter().any(|l| l.id == kept.id && l.title != "Rust check"));
+
+    // Escape closes it, and Alt+Left goes back to the queue.
+    press(&mut harness, Modifiers::NONE, Key::Escape);
+    wait(&mut harness, "it closed", |s| s.library.open_local.is_none());
+    press(&mut harness, Modifiers::ALT, Key::ArrowLeft);
+    assert_eq!(harness.state().page(), Page::Queue);
+
+    // A smart one.
+    press(&mut harness, Modifiers::NONE, Key::Num4);
+    click(&mut harness, "Smart playlist");
+    click(&mut harness, "Short songs");
+    harness.run_steps(3);
+    shot(&mut harness, "do-smart");
+    click(&mut harness, "Make it");
+    wait(&mut harness, "the smart playlist", |s| titled(s, "Short songs").is_some_and(|l| l.smart.is_some()));
+    let made = titled(&harness.state().state(), "Short songs").unwrap();
+    for id in [&made.id, &kept.id] {
+        harness.state().command("deletePlaylist", serde_json::json!({ "localId": id }));
+    }
+    wait(&mut harness, "both thrown away", |s| !s.library.local.iter().any(|l| l.id == made.id || l.id == kept.id));
+
+    // The keys that play.
+    let before = harness.state().state();
+    press(&mut harness, Modifiers::NONE, Key::M);
+    wait(&mut harness, "M", |s| s.playback.muted != before.playback.muted);
+    press(&mut harness, Modifiers::NONE, Key::M);
+    wait(&mut harness, "M again", |s| s.playback.muted == before.playback.muted);
+    press(&mut harness, Modifiers::NONE, Key::S);
+    wait(&mut harness, "S", |s| s.queue.shuffle != before.queue.shuffle);
+    press(&mut harness, Modifiers::NONE, Key::S);
+    wait(&mut harness, "S again", |s| s.queue.shuffle == before.queue.shuffle);
+    press(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    wait(&mut harness, "the arrow down", |s| s.playback.volume < before.playback.volume - 0.02);
+    press(&mut harness, Modifiers::NONE, Key::ArrowUp);
+    wait(&mut harness, "the arrow up", |s| (s.playback.volume - before.playback.volume).abs() < 0.011);
+    // Ctrl+F puts the caret in Search's box, where letters are letters.
+    press(&mut harness, Modifiers::COMMAND, Key::F);
+    harness.run_steps(3);
+    assert_eq!(harness.state().page(), Page::Search);
+    let muted = harness.state().state().playback.muted;
+    press(&mut harness, Modifiers::NONE, Key::M);
+    std::thread::sleep(Duration::from_millis(400));
+    harness.run_steps(3);
+    assert_eq!(harness.state().state().playback.muted, muted, "M typed in a box");
+}
+
+/// Pictures of the pages that need an account, against `client/tests/noctorium.py`, whose people are made up.
+#[test]
+#[ignore]
+fn pages_of_an_account_drawn() {
+    let address = noctorium_client::address(std::env::var("NOCTORIUM_ADDRESS").ok()).expect("NOCTORIUM_ADDRESS");
+    let mut harness = Harness::builder().with_size(vec2(1280.0, 900.0)).wgpu().with_max_steps(200).build_eframe(|cc| {
+        noctorium::app::prepare(&cc.egui_ctx);
+        App::new(cc.egui_ctx.clone(), address)
+    });
+    wait(&mut harness, "the stand-in", |s| s.connected && s.raw.get("account").is_some_and(|a| a["signedIn"] == true));
+    for (page, name) in [("Your account", "account"), ("Listen together", "together"), ("Keyboard shortcuts", "keys")] {
+        press(&mut harness, egui::Modifiers::NONE, egui::Key::Num1);
+        harness.get_by_label("Your account").click();
+        harness.run_steps(4);
+        harness.get_all_by_label(page).max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap().click();
+        harness.run_steps(4);
+        shot(&mut harness, &format!("page-{name}"));
+    }
+}
+
+/// How long a frame takes while a playlist of thousands is scrolled, at 150%: `NOCTORIUM_LONG=5000` for the stand-in.
+/// Only what this program does is counted, not the graphics card's part.
+#[test]
+#[ignore]
+fn a_long_playlist_scrolled() {
+    let address = noctorium_client::address(std::env::var("NOCTORIUM_ADDRESS").ok()).expect("NOCTORIUM_ADDRESS");
+    let mut harness = Harness::builder().with_size(vec2(1280.0, 800.0)).with_pixels_per_point(1.5).wgpu().with_max_steps(200).build_eframe(|cc| {
+        noctorium::app::prepare(&cc.egui_ctx);
+        App::new(cc.egui_ctx.clone(), address)
+    });
+    wait(&mut harness, "the stand-in", |s| s.library.open_local.as_ref().is_some_and(|l| l.tracks.len() > 1000));
+    press(&mut harness, egui::Modifiers::NONE, egui::Key::Num4);
+    shot(&mut harness, "long-top");
+    let mut took = Vec::new();
+    for _ in 0..200 {
+        harness.input_mut().events.push(egui::Event::PointerMoved(Pos2::new(700.0, 400.0)));
+        harness.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -900.0), modifiers: egui::Modifiers::NONE });
+        let start = Instant::now();
+        harness.step();
+        took.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    shot(&mut harness, "long-far");
+    took.sort_by(f64::total_cmp);
+    println!("a frame: {:.1} ms usually, {:.1} ms at the 95th", took[100], took[190]);
 }

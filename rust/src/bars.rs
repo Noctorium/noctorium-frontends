@@ -240,11 +240,19 @@ fn add_button(ui: &mut Ui, view: &mut View, state: &State, track: &Track, size: 
 /// The playlists a song can go in.
 pub fn add_menu(ui: &mut Ui, view: &mut View, state: &State, track: &Track) {
     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-        if ui.button("New playlist with this song").clicked() {
-            view.send("createPlaylist", json!({ "title": track.title, "track": track_json(track) }));
+        if ui.button("New playlist…").clicked() {
+            view.dialog = Some(crate::playlists::Dialog::Name {
+                heading: "New playlist".into(),
+                hint: "Kept in Noctorium, with this song in it.".into(),
+                yes: "Make it",
+                text: String::new(),
+                command: "createPlaylist",
+                fields: json!({ "track": track_json(track) }),
+            });
             ui.close();
         }
-        for local in &state.library.local {
+        // A smart playlist chooses its own songs.
+        for local in state.library.local.iter().filter(|l| l.smart.is_none()) {
             if ui.button(&local.title).clicked() {
                 view.send("addToPlaylist", json!({ "track": track_json(track), "localId": local.id }));
                 ui.close();

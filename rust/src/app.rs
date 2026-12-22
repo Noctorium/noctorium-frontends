@@ -4,10 +4,11 @@
 
 use crate::icons::{self, Icon};
 use crate::look::{self, Look, Scripts, Typeface};
+use crate::playlists::{self, Dialog};
 use crate::sound::Sound;
 use crate::widgets::{line, paint_cover};
 use crate::year::Year;
-use crate::{bars, now, pages, seekbar, track_json, widgets};
+use crate::{bars, keys, now, pages, seekbar, track_json, widgets};
 use eframe::egui::{self, pos2, vec2, Align, Color32, Layout, Rect, RichText, Sense, Vec2};
 use noctorium_client::parts::{Settings, Track};
 use noctorium_client::{Client, News, State};
@@ -17,7 +18,7 @@ use std::time::{Duration, Instant};
 
 pub const TITLE: &str = "Noctorium";
 
-/// The pages, in the rail's order; the year is reached from Home.
+/// The pages, in the rail's order; the last three are reached from Home.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Home,
@@ -30,11 +31,15 @@ pub enum Page {
     Connect,
     Settings,
     Year,
+    Account,
+    Together,
 }
 
 impl Page {
-    const ALL: [Page; 10] =
-        [Page::Home, Page::Search, Page::Link, Page::Library, Page::Downloads, Page::NowPlaying, Page::Queue, Page::Connect, Page::Settings, Page::Year];
+    const ALL: [Page; 12] = [
+        Page::Home, Page::Search, Page::Link, Page::Library, Page::Downloads, Page::NowPlaying, Page::Queue, Page::Connect, Page::Settings, Page::Year,
+        Page::Account, Page::Together,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -48,6 +53,8 @@ impl Page {
             Page::Connect => "Connect",
             Page::Settings => "Settings",
             Page::Year => "Your year",
+            Page::Account => "Your account",
+            Page::Together => "Listen together",
         }
     }
 
@@ -63,6 +70,8 @@ impl Page {
             Page::Connect => Icon::Connect,
             Page::Settings => Icon::Settings,
             Page::Year => Icon::Insights,
+            Page::Account => Icon::Account,
+            Page::Together => Icon::People,
         }
     }
 
@@ -102,8 +111,18 @@ pub struct View {
     pub lyrics_asked: Option<String>,
     /// Where the seek bar is held, while it is.
     pub seeking: Option<f32>,
-    /// The name being typed for a new playlist, while the Library asks for one.
-    pub new_playlist: Option<String>,
+    /// What is asked over the page, and the playlist whose songs are being drawn, where they can be changed.
+    pub dialog: Option<Dialog>,
+    pub within: Option<Value>,
+    /// The people looked for, and text to be copied.
+    pub people: String,
+    pub copy: Option<String>,
+    /// The pages before this one, whether this is a page's first frame, and whether it was gone back to.
+    pub before: Vec<Page>,
+    pub fresh: bool,
+    pub went_back: bool,
+    drawn: Option<Page>,
+    pub caret_in_search: bool,
     /// The player in a small window of its own.
     pub mini: bool,
     /// How much of the page's foot a floating bar covers.
@@ -132,7 +151,15 @@ impl View {
             side_open: false,
             lyrics_asked: None,
             seeking: None,
-            new_playlist: None,
+            dialog: None,
+            within: None,
+            people: String::new(),
+            copy: None,
+            before: Vec::new(),
+            fresh: false,
+            went_back: false,
+            drawn: None,
+            caret_in_search: false,
             mini: false,
             foot: 0.0,
             sound_shown: false,
@@ -189,6 +216,19 @@ impl View {
         let provider = track.artists.iter().find(|a| a.name == name).map_or(track.provider.as_str(), |a| a.provider.as_str());
         self.send("openArtist", json!({ "provider": provider, "name": name, "sourceUrl": track.source_url }));
         self.page = Page::Library;
+    }
+
+    /// Notes the page this frame shows, and the one it came from.
+    fn turned(&mut self) {
+        self.fresh = self.drawn != Some(self.page);
+        let from = self.drawn.replace(self.page);
+        if let Some(from) = from.filter(|_| self.fresh && !self.went_back) {
+            self.before.push(from);
+            if self.before.len() > 50 {
+                self.before.remove(0);
+            }
+        }
+        self.went_back = false;
     }
 
     /// Whether the panel is out on this page, showing `panel`.
@@ -429,6 +469,10 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
 
+        if state.connected {
+            keys::listen(ctx, &mut self.view, state);
+        }
+        self.view.turned();
         let look = self.view.look;
         self.view.wants_sound = "NONE";
         let top = state.settings.desktop.bar_position == "TOP";
@@ -503,6 +547,10 @@ impl eframe::App for App {
             });
         }
 
+        playlists::show(ctx, &mut self.view);
+        if let Some(text) = self.view.copy.take() {
+            ctx.copy_text(text);
+        }
         if self.heard != self.view.wants_sound {
             self.heard = self.view.wants_sound;
             self.view.send("analysis", json!({ "kind": self.heard }));
@@ -603,16 +651,20 @@ fn rail(ui: &mut egui::Ui, view: &mut View, state: &State) {
             for local in &state.library.local {
                 let cover = view.cover(local.artwork_url.as_deref().or(local.tracks.first().and_then(|t| t.artwork_url.as_deref())));
                 let is_pinned = pinned.contains(&format!("local:{}", local.id));
-                if widgets::sidebar_playlist(ui, &look, cover, &local.title, None, is_pinned, false, compact).clicked() {
+                let row = widgets::sidebar_playlist(ui, &look, cover, &local.title, None, is_pinned, false, compact);
+                if row.clicked() {
                     view.open_local(&local.id);
                 }
+                row.context_menu(|ui| playlists::local_menu(ui, view, state, local));
             }
             for playlist in state.sidebar_playlists() {
                 let cover = view.cover(playlist.artwork_url.as_deref());
                 let is_pinned = pinned.contains(&playlist.key);
-                if widgets::sidebar_playlist(ui, &look, cover, &playlist.title, Some(&playlist.provider), is_pinned, playlist.liked, compact).clicked() {
+                let row = widgets::sidebar_playlist(ui, &look, cover, &playlist.title, Some(&playlist.provider), is_pinned, playlist.liked, compact);
+                if row.clicked() {
                     view.open_playlist(&playlist.key);
                 }
+                row.context_menu(|ui| playlists::menu(ui, view, state, playlist));
             }
             if state.library.loading && state.library.playlists.is_empty() && state.library.local.is_empty() {
                 ui.label(RichText::new("   Loading…").font(look::regular(12.0)).color(look.subtext));
@@ -657,10 +709,21 @@ pub fn avatar(ui: &mut egui::Ui, view: &View, state: &State, size: f32) -> egui:
     let look = view.look;
     let account = state.raw.get("account").unwrap_or(&Value::Null);
     let signed_in = account["signedIn"].as_bool().unwrap_or(false);
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-    let picture = account["avatar"].as_str().filter(|_| signed_in).and_then(|a| view.cover(Some(a)));
     let name = account["name"].as_str().or(account["username"].as_str()).unwrap_or_default();
-    match (picture, name.chars().next().filter(|_| signed_in)) {
+    let (picture, name) = if signed_in { (account["avatar"].as_str().unwrap_or_default(), name) } else { ("", "") };
+    let response = face(ui, view, picture, name, size).interact(Sense::click());
+    if response.hovered() {
+        ui.painter().circle_stroke(response.rect.center(), size / 2.0, egui::Stroke::new(2.0_f32, look.accent));
+    }
+    labelled(&response, "Your account");
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Somebody's picture, round: the first letter of their name without one, and a head without either.
+pub fn face(ui: &mut egui::Ui, view: &View, picture: &str, name: &str, size: f32) -> egui::Response {
+    let look = view.look;
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    match (view.cover(Some(picture)), name.chars().next()) {
         (Some(url), _) => {
             // Round whatever the corners are set to.
             let px = (size * ui.ctx().pixels_per_point()).round() as u32;
@@ -678,11 +741,7 @@ pub fn avatar(ui: &mut egui::Ui, view: &View, state: &State, size: f32) -> egui:
             icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(size * 0.6)), Icon::Person, look.subtext);
         }
     }
-    if response.hovered() {
-        ui.painter().circle_stroke(rect.center(), size / 2.0, egui::Stroke::new(2.0_f32, look.accent));
-    }
-    labelled(&response, "Your account");
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    response
 }
 
 /// Names a painted control for screen readers (and the tests), as egui's own buttons are named.
