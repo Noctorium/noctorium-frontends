@@ -82,12 +82,16 @@ public sealed partial class MainWindow
         return Named(button, "Your account");
     }
 
+    /// <summary>Whether the Settings button is on Home, as it is until it is moved to the sidebar.</summary>
+    private bool SettingsOnHome =>
+        !state.Raw.TryGetValue("settings", out var s) || !s.TryGetProperty("settingsButton", out var place) || place.GetString() != "toolbar";
+
     private UIElement HomePage()
     {
         var home = state.Home;
         var page = Column();
         var buttons = new List<UIElement> { IconButton(Glyph.Refresh, "Refresh", () => Send("refreshHome")) };
-        if (!state.Raw.TryGetValue("settings", out var s) || !s.TryGetProperty("settingsButton", out var place) || place.GetString() != "toolbar")
+        if (SettingsOnHome)
             buttons.Add(IconButton(Glyph.Settings, "Settings", () => Go(Screen.Settings)));
         // The year in review, through December as the app has it.
         if (DateTime.Now.Month == 12)
@@ -224,7 +228,7 @@ public sealed partial class MainWindow
     private UIElement LinkPage()
     {
         var page = Column();
-        page.Children.Add(Top("Paste link"));
+        page.Children.Add(Top("Paste a link"));
         page.Children.Add(Words("A song, a playlist or an album from YouTube, SoundCloud, Spotify, Bandcamp and the rest: Noctorium opens it.", 14, look.Subtext, lines: 3));
         if (linkBox is null)
         {
@@ -644,7 +648,7 @@ public sealed partial class MainWindow
     {
         var c = state.Connect;
         var page = Column(10);
-        page.Children.Add(Top("Connect"));
+        page.Children.Add(Top("Noctorium Connect"));
         page.Children.Add(Words("Play on your other devices with Noctorium, or let them play here.", 14, look.Subtext, lines: 2));
         var on = new ToggleSwitch { Header = "Noctorium Connect", IsOn = c.Enabled };
         on.Toggled += (_, _) => Send("connect", new { on = on.IsOn });

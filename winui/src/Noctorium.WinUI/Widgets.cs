@@ -311,7 +311,7 @@ public sealed partial class MainWindow
     /// <summary>A card on a shelf: a cover with a name and a line under it.</summary>
     private Button Card(string? artwork, string title, string line, Action open, bool round = false, double size = 156)
     {
-        var card = Column(4, Cover(artwork, size, round), Words(title, 14, look.Text, bold: true), Words(line, 12.5, look.Subtext));
+        var card = Column(4, Cover(artwork, size, round), Words(title, 14, look.Text, bold: true, lines: 2), Words(line, 12.5, look.Subtext));
         card.Width = size;
         var button = Plain(card, open, new Thickness(6));
         button.HorizontalAlignment = HorizontalAlignment.Left;

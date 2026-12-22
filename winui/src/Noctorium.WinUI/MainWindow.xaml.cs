@@ -131,7 +131,7 @@ public sealed partial class MainWindow : Window
         {
             case "settings":
                 if (!Same(look.Colours, state.Settings.Colours)) Redraw(all: true);
-                else Redraw(page: screen is Screen.Settings or Screen.Home);
+                else Redraw(rail: true, page: screen is Screen.Settings or Screen.Home);
                 SetIcon(state.Settings.AppIconStyle);
                 break;
             case "library":
@@ -349,6 +349,7 @@ public sealed partial class MainWindow : Window
         Grid.SetRow(scroller, 1);
         railHost.Children.Add(scroller);
 
+        if (SettingsOnHome) return;
         var settings = NavItem(Screen.Settings, Glyph.Settings, "Settings");
         Grid.SetRow(settings, 2);
         railHost.Children.Add(settings);
@@ -400,33 +401,32 @@ public sealed partial class MainWindow : Window
     private bool updating, seeking, holdingVolume;
     private string? barArtwork;
 
-    /// <summary>The Inline player bar along the foot, as the Kotlin app's: the song, the controls over the seek bar, the volume.</summary>
+    /// <summary>The Inline player bar along the foot, as the Kotlin app's: the controls, the song, the seek bar, the volume.</summary>
     private Grid BuildBar()
     {
         var bar = new Grid { Background = look.Panel, Padding = new Thickness(16, 10, 16, 10), ColumnSpacing = 16, BorderBrush = look.Line, BorderThickness = new Thickness(0, 1, 0, 0) };
-        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        foreach (var width in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
 
-        barCover = new Grid { Width = 56, Height = 56 };
+        barCover = new Grid { Width = 44, Height = 44 };
         barArtwork = "\0";
         barTitle = Words("", 14, look.Text, bold: true);
         barArtist = Words("", 12.5, look.Subtext);
         likeButton = IconButton(Glyph.Heart, "Like", () => { if (state.Current is { } track) Send("like", new { track }); }, 34);
-        var nowPlaying = Plain(Row(12, barCover, Column(2, barTitle, barArtist).Also(c => c.MaxWidth = 260)), () => Go(Screen.NowPlaying), new Thickness(0));
+        var nowPlaying = Plain(Row(12, barCover, Column(2, barTitle, barArtist).Also(c => { c.Width = 170; c.VerticalAlignment = VerticalAlignment.Center; })), () => Go(Screen.NowPlaying), new Thickness(0));
         nowPlaying.HorizontalAlignment = HorizontalAlignment.Left;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(nowPlaying, "Now playing");
-        var left = Row(8, nowPlaying, likeButton);
-        bar.Children.Add(left);
+        Grid.SetColumn(nowPlaying, 1);
+        bar.Children.Add(nowPlaying);
 
         shuffleButton = IconButton(Glyph.Shuffle, "Shuffle", () => Send("shuffle"), 36);
         playButton = IconButton(Glyph.Play, "Play or pause", () => Send("toggle"), 42, fill: look.Accent);
         repeatButton = IconButton(Glyph.Repeat, "Repeat", () => Send("repeat"), 36);
-        var buttons = Row(10, shuffleButton, IconButton(Glyph.Previous, "Previous", () => Send("previous"), 36), playButton,
-            IconButton(Glyph.Next, "Next", () => Send("next"), 36), repeatButton);
-        buttons.HorizontalAlignment = HorizontalAlignment.Center;
+        var buttons = Row(4, shuffleButton, IconButton(Glyph.Previous, "Previous", () => Send("previous"), 36), playButton,
+            IconButton(Glyph.Next, "Next", () => Send("next"), 36), repeatButton, likeButton);
+        bar.Children.Add(buttons);
 
-        seek = new Slider { Width = 440, Minimum = 0, StepFrequency = 1000, IsThumbToolTipEnabled = false, VerticalAlignment = VerticalAlignment.Center };
+        seek = new Slider { Minimum = 0, StepFrequency = 1000, IsThumbToolTipEnabled = false, VerticalAlignment = VerticalAlignment.Center };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(seek, "Seek");
         seek.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => seeking = true), true);
         seek.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => SeekDone()), true);
@@ -434,8 +434,16 @@ public sealed partial class MainWindow : Window
         seek.ValueChanged += (_, _) => { if (!updating && !seeking) Send("seek", new { positionMs = (long)seek.Value }); };
         positionText = Words("0:00", 12, look.Subtext).Also(t => { t.Width = 44; t.TextAlignment = TextAlignment.Right; });
         lengthText = Words("0:00", 12, look.Subtext).Also(t => t.Width = 44);
-        var middle = Column(0, buttons, Row(10, positionText, seek, lengthText));
-        Grid.SetColumn(middle, 1);
+        var middle = new Grid { ColumnSpacing = 10, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var width in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
+            middle.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        foreach (var (part, column) in new (FrameworkElement, int)[] { (positionText, 0), (seek, 1), (lengthText, 2) })
+        {
+            part.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(part, column);
+            middle.Children.Add(part);
+        }
+        Grid.SetColumn(middle, 2);
         bar.Children.Add(middle);
 
         muteButton = IconButton(Glyph.Volume, "Mute", () => Send("mute"), 34);
@@ -449,8 +457,7 @@ public sealed partial class MainWindow : Window
             IconButton(Glyph.Queue, "Queue", () => Go(Screen.Queue), 34),
             IconButton(Glyph.Lyrics, "Now playing", () => Go(Screen.NowPlaying), 34),
             IconButton(Glyph.Mini, "Mini player", () => Mini(true), 34));
-        right.HorizontalAlignment = HorizontalAlignment.Right;
-        Grid.SetColumn(right, 2);
+        Grid.SetColumn(right, 3);
         bar.Children.Add(right);
         return bar;
     }
