@@ -235,6 +235,9 @@ pub struct App {
     heard: &'static str,
     /// Where the floating bar was drawn, which is all of it that takes the pointer.
     bar: Rect,
+    hidden: bool,
+    /// eframe's note of the window's place, from when it last had one.
+    place: String,
 }
 
 impl App {
@@ -263,7 +266,7 @@ impl App {
                 repaint.request_repaint();
             }
         });
-        App { client, shared, view: View::new(address), settings: None, lettered: (None, Scripts::default()), asked_typeface: None, heard: "NONE", bar: Rect::NOTHING }
+        App { client, shared, view: View::new(address), settings: None, lettered: (None, Scripts::default()), asked_typeface: None, heard: "NONE", bar: Rect::NOTHING, hidden: false, place: String::new() }
     }
 
     /// Noctorium's state as this window last heard it.
@@ -282,6 +285,7 @@ impl App {
 
     /// Opens on the page the window was closed on.
     fn remember(&mut self, storage: Option<&dyn eframe::Storage>) {
+        self.place = storage.and_then(|s| s.get_string("window")).unwrap_or_default();
         let last = storage.and_then(|s| s.get_string("page"));
         if let Some(page) = Page::ALL.into_iter().find(|p| Some(p.label()) == last.as_deref()) {
             self.view.page = page;
@@ -383,6 +387,12 @@ impl eframe::App for App {
     /// The window's size and place are eframe's to keep; the page is added to them.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string("page", self.view.page.label().to_string());
+        // Minimised, the window has no size, and would open the next time as a speck.
+        if self.hidden {
+            storage.set_string("window", self.place.clone());
+        } else {
+            self.place = storage.get_string("window").unwrap_or_default();
+        }
     }
 
     fn persist_egui_memory(&self) -> bool {
@@ -496,8 +506,13 @@ impl eframe::App for App {
             self.client.command(command);
         }
         // Drawn again only for what moves, and not at all while nobody can see it.
-        let hidden = ctx.input(|i| i.viewport().minimized == Some(true)) && !self.view.mini;
-        if hidden {
+        let (minimised, closing) = ctx.input(|i| (i.viewport().minimized == Some(true), i.viewport().close_requested()));
+        self.hidden = minimised;
+        if minimised && !self.view.mini {
+            // It closes on the frame after the one that heard it should.
+            if closing {
+                ctx.request_repaint();
+            }
             return;
         }
         if state.playback.status == "playing" {
