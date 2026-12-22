@@ -1,6 +1,6 @@
 [package]
 name = "noctorium-gtk"
-version = "0.75.0"
+version = "0.75.1"
 edition = "2021"
 description = "A front-end of Noctorium: its screens in native GTK 4, opened from Noctorium's Settings › Front end."
 license = "GPL-3.0-only"

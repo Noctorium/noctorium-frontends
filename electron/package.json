@@ -1,7 +1,7 @@
 {
   "name": "noctorium-electron",
   "productName": "Noctorium Electron",
-  "version": "0.75.0",
+  "version": "0.75.1",
   "description": "A front-end of Noctorium: the whole player in an Electron window, opened from Noctorium's Settings › Front end.",
   "license": "GPL-3.0-only",
   "author": "Noctorium",

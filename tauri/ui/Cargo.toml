@@ -1,6 +1,6 @@
 [package]
 name = "noctorium-tauri-ui"
-version = "0.75.0"
+version = "0.75.1"
 edition = "2021"
 description = "Noctorium Tauri's screens: Rust (Leptos) compiled to WebAssembly, built with trunk into ui/dist."
 license = "GPL-3.0-only"
