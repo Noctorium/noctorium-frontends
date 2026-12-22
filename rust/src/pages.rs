@@ -27,7 +27,7 @@ pub fn show(ui: &mut Ui, view: &mut View, state: &State) {
                     Page::Downloads => downloads(ui, view, state),
                     Page::Connect => connect(ui, view, state),
                     Page::Year => year::show(ui, view, state),
-                    _ => settings(ui, view, state),
+                    _ => crate::settings::show(ui, view, state),
                 }
                 ui.add_space(36.0 + view.foot);
             });
@@ -1029,71 +1029,8 @@ fn connect(ui: &mut Ui, view: &mut View, state: &State) {
 
 // --------------------------------------------------------------------------------------------------- Settings
 
-/// The settings the wire carries, changed through it; the rest are Noctorium's own window's.
-fn settings(ui: &mut Ui, view: &mut View, state: &State) {
-    let look = view.look;
-    title(ui, &look, "Settings");
-    let raw = state.raw.get("settings").cloned().unwrap_or(Value::Null);
-    egui::Frame::new().fill(look.card).corner_radius(look::radius(16.0)).inner_margin(16).show(ui, |ui| {
-        ui.set_width(ui.available_width().min(760.0));
-        ui.label(RichText::new("Everything else is in Noctorium's own Settings: sign-ins, scrobbling, Discord, lyrics, start-up and more.").color(look.subtext));
-        ui.add_space(8.0);
-        if primary(ui, &look, "Open in Noctorium").clicked() {
-            view.send("showWindow", json!({ "page": "settings" }));
-        }
-    });
-    ui.add_space(20.0);
-
-    section_heading(ui, &look, "Theme", None);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
-        for theme in raw["themes"].as_array().into_iter().flatten() {
-            let name = theme["name"].as_str().unwrap_or_default();
-            if swatch(ui, &look, theme, state.settings.theme == name).clicked() {
-                view.send("theme", json!({ "name": name }));
-            }
-        }
-    });
-    ui.add_space(18.0);
-    choices(ui, view, "Accent", &raw["accents"], &state.settings.accent, "accent");
-    choices(ui, view, "Icons", &raw["iconSets"], &state.settings.icon_set, "iconSet");
-    choices(ui, view, "Seek bar", &raw["progressBarStyles"], &state.settings.progress_bar_style, "seekBar");
-    choices(ui, view, "Home", &raw["homeLayouts"], &state.settings.home_layout, "homeLayout");
-    ui.label(RichText::new("Player bar").font(look::bold(15.0)).color(look.text));
-    ui.add_space(6.0);
-    bars::picker(ui, view, state);
-    ui.add_space(16.0);
-    ui.label(RichText::new("Now playing").font(look::bold(15.0)).color(look.text));
-    ui.add_space(6.0);
-    now::picker(ui, view, state);
-    ui.add_space(16.0);
-
-    section_heading(ui, &look, "Playback", None);
-    toggle(ui, view, &raw, "autoplay", "Autoplay", "Keep playing songs like these when the queue ends.");
-    toggle(ui, view, &raw, "avoidRecent", "Avoid what played lately", "Autoplay leaves out songs you heard recently.");
-    toggle(ui, view, &raw, "keepQueue", "Keep the queue", "The queue is still there when Noctorium opens again.");
-    toggle(ui, view, &raw, "skipNonMusic", "Skip what is not music", "Intros, talk and silence in YouTube songs are skipped.");
-    toggle(ui, view, &raw, "animations", "Animations", "Pages and controls move when they change.");
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Speed").color(look.text));
-        let mut speed = raw["playbackSpeed"].as_f64().unwrap_or(1.0) as f32;
-        if ui.add(egui::Slider::new(&mut speed, 0.5..=2.0).step_by(0.05).suffix("×")).drag_stopped() {
-            view.send("speed", json!({ "value": speed }));
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Crossfade").color(look.text));
-        let mut seconds = raw["crossfade"].as_i64().unwrap_or(0) as i32;
-        if ui.add(egui::Slider::new(&mut seconds, 0..=12).suffix(" s")).drag_stopped() {
-            view.send("crossfade", json!({ "seconds": seconds }));
-        }
-    });
-    ui.add_space(20.0);
-    ui.label(RichText::new(format!("Noctorium {} · Noctorium Rust {}", state.settings.version, crate::version())).font(look::regular(12.0)).color(look.faint));
-}
-
 /// One of the theme's swatches: its page and accent, and its name.
-fn swatch(ui: &mut Ui, look: &Look, theme: &Value, selected: bool) -> egui::Response {
+pub fn swatch(ui: &mut Ui, look: &Look, theme: &Value, selected: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(112.0, 72.0), Sense::click());
     let field = |k: &str| crate::look::hex(theme[k].as_str().unwrap_or_default(), look.card);
     ui.painter().rect(rect, 12.0, field("background"), Stroke::new(if selected { 2.0_f32 } else { 1.0 }, if selected { look.accent } else { look.line }), egui::StrokeKind::Inside);
@@ -1104,47 +1041,11 @@ fn swatch(ui: &mut Ui, look: &Look, theme: &Value, selected: bool) -> egui::Resp
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A setting chosen among names: chips with their titles. `list` holds names or `{name, title}`.
-fn choices(ui: &mut Ui, view: &mut View, heading: &str, list: &Value, chosen: &str, command: &str) {
-    let look = view.look;
-    let Some(items) = list.as_array().filter(|a| !a.is_empty()) else { return };
-    ui.label(RichText::new(heading).font(look::bold(15.0)).color(look.text));
-    ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-        for item in items {
-            let name = item.as_str().or(item["name"].as_str()).unwrap_or_default();
-            let label = item["title"].as_str().map(str::to_string).unwrap_or_else(|| title_case(name));
-            let response = chip(ui, &look, &label, name == chosen);
-            let response = match item["description"].as_str() {
-                Some(d) => response.on_hover_text(d),
-                None => response,
-            };
-            if response.clicked() {
-                view.send(command, json!({ "name": name }));
-            }
-        }
-    });
-    ui.add_space(16.0);
-}
-
 /// `ARTWORK` → `Artwork`, for a name the wire gives no title.
 pub fn title_case(name: &str) -> String {
     let lower = name.replace('_', " ").to_lowercase();
     let mut chars = lower.chars();
     chars.next().map_or(String::new(), |c| c.to_uppercase().chain(chars).collect())
-}
-
-fn toggle(ui: &mut Ui, view: &mut View, raw: &Value, key: &str, label: &str, description: &str) {
-    let look = view.look;
-    let mut on = raw[key].as_bool().unwrap_or(false);
-    ui.horizontal(|ui| {
-        if ui.checkbox(&mut on, RichText::new(label).color(look.text)).changed() {
-            view.send(key, json!({ "on": on }));
-        }
-        ui.label(RichText::new(description).font(look::regular(12.0)).color(look.subtext));
-    });
-    ui.add_space(4.0);
 }
 
 #[cfg(test)]

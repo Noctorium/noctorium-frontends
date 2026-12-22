@@ -91,6 +91,9 @@ pub struct View {
     pub look: Look,
     pub search: String,
     pub link: String,
+    /// What Settings is searched for, and its group on show.
+    pub settings_words: String,
+    pub settings_group: &'static str,
     /// What the panel shows, whether Now playing has it out, and whether the other pages do.
     pub panel: Panel,
     pub panel_open: bool,
@@ -122,6 +125,8 @@ impl View {
             look: Look::night(),
             search: String::new(),
             link: String::new(),
+            settings_words: String::new(),
+            settings_group: "",
             panel: Panel::UpNext,
             panel_open: true,
             side_open: false,

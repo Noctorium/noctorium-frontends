@@ -232,6 +232,7 @@ pub fn icon_button(icon: &str, tip: &str) -> gtk::Button {
 pub fn text_button(text: &str, class: &str) -> gtk::Button {
     let button = gtk::Button::with_label(text);
     button.add_css_class("button");
+    button.set_valign(gtk::Align::Center);
     if !class.is_empty() {
         button.add_css_class(class);
     }

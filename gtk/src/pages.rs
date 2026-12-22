@@ -136,6 +136,7 @@ impl App {
             .hscrollbar_policy(gtk::PolicyType::Automatic)
             .child(&row)
             .min_content_height(232)
+            .propagate_natural_height(true)
             .build();
         shelf.append(&sideways);
         shelf.upcast()

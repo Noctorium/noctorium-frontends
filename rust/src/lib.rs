@@ -12,6 +12,7 @@ pub mod marks;
 mod now;
 mod pages;
 mod seekbar;
+pub mod settings;
 mod sound;
 mod volume;
 mod widgets;

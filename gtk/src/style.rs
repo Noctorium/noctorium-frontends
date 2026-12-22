@@ -51,7 +51,10 @@ label {{ color: inherit; }}
 .button.accent {{ background: {accent}; color: {on_accent}; }}
 entry {{ background: {card}; color: {text}; border-radius: 16px; padding: 8px 14px; border: 1px solid alpha({text}, 0.08); box-shadow: none; }}
 scale trough {{ background: alpha({text}, 0.15); min-height: 4px; }}
-scale highlight {{ background: {accent}; }}
+scale highlight {{ background: {accent}; border-color: {accent}; }}
+switch {{ background: alpha({text}, 0.15); border: none; }}
+switch:checked {{ background: {accent}; }}
+switch slider {{ background: {text}; }}
 scale slider {{ background: {text}; min-width: 12px; min-height: 12px; box-shadow: none; border: none; }}
 .lyric {{ font-size: 20px; font-weight: 700; color: alpha({text}, 0.45); }}
 .lyric.now {{ color: {text}; }}

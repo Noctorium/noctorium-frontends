@@ -259,3 +259,75 @@ fn what_opens_against_noctorium() {
     harness.state().command("playerBar", serde_json::json!({ "name": was.player_bar_style }));
     wait(&mut harness, "all put back", |s| s.settings.player_bar_style == was.player_bar_style && s.settings.desktop.bar_position == was.desktop.bar_position);
 }
+
+/// Every setting the page has is changed as the page changes it, read back from Noctorium, and put back.
+#[test]
+#[ignore]
+fn every_setting_against_noctorium() {
+    use noctorium::settings::{change, Kind, SETTINGS};
+    use serde_json::{json, Value};
+    let address = noctorium_client::address(std::env::var("NOCTORIUM_ADDRESS").ok()).expect("NOCTORIUM_ADDRESS");
+    let mut harness = Harness::builder().with_size(vec2(1280.0, 1040.0)).wgpu().with_max_steps(200).build_eframe(|cc| {
+        noctorium::app::prepare(&cc.egui_ctx);
+        App::new(cc.egui_ctx.clone(), address)
+    });
+    wait(&mut harness, "Noctorium", |s| s.connected && !s.settings.colours.background.is_empty());
+    click(&mut harness, "Home");
+    click(&mut harness, "Settings");
+    for group in ["Player", "Lyrics", "Playback", "Volume", "Home and search", "Songs kept", "Accounts", "About", "Look"] {
+        harness.get_all_by_label(group).last().expect(group).click();
+        harness.run_steps(3);
+        shot(&mut harness, &format!("settings-{group}"));
+    }
+    // One by hand: found by its words, and its switch pressed twice.
+    harness.get_by_role(egui::accesskit::Role::TextInput).focus();
+    harness.run_steps(2);
+    harness.get_by_role(egui::accesskit::Role::TextInput).type_text("queue still there");
+    harness.run_steps(3);
+    for _ in 0..2 {
+        let was = harness.state().state().raw["settings"]["keepQueue"].clone();
+        harness.get_by_role(egui::accesskit::Role::CheckBox).click();
+        wait(&mut harness, "the switch", |s| s.raw["settings"]["keepQueue"] != was);
+    }
+    shot(&mut harness, "settings-found");
+
+    let mut changed = 0;
+    let mut wrong = Vec::new();
+    // Discord and Connect reach outside this computer's test copy; the Noctorium player is another program to start.
+    for setting in SETTINGS.iter().filter(|s| !matches!(s.command, "discord" | "connect" | "noctoriumPlayer")) {
+        let raw = harness.state().state().raw["settings"].clone();
+        let Some(now) = raw.pointer(setting.at).cloned() else { continue };
+        let other = |list: Vec<Value>| list.into_iter().find(|v| *v != now);
+        let to = match &setting.kind {
+            Kind::Switch | Kind::Either(..) => Some(json!(!now.as_bool().unwrap())),
+            Kind::From(list) => other(raw.pointer(list).and_then(Value::as_array).expect(setting.title).iter().map(|i| if i.is_string() { i.clone() } else { i["name"].clone() }).collect()),
+            Kind::Names(names) => other(names.iter().map(|n| json!(n.0)).collect()),
+            Kind::Numbers(_, numbers) => other(numbers.iter().map(|n| json!(n.0)).collect()),
+            Kind::Slider(_, _, most, ..) => Some(json!(*most as i64)),
+            Kind::Clock => Some(json!(600)),
+            Kind::Own(_) => None,
+        };
+        let Some(to) = to else { continue };
+        let same = |a: &Value, b: &Value| a == b || a.as_f64().zip(b.as_f64()).is_some_and(|(a, b)| (a - b).abs() < 0.001);
+        for wanted in [to, now] {
+            let raw = harness.state().state().raw["settings"].clone();
+            harness.state().command(setting.command, change(setting, &raw, wanted.clone()));
+            let start = Instant::now();
+            loop {
+                harness.step();
+                let heard = harness.state().state().raw["settings"].pointer(setting.at).cloned().unwrap_or_default();
+                if same(&heard, &wanted) {
+                    break;
+                }
+                if start.elapsed() > Duration::from_secs(4) {
+                    wrong.push(format!("{} ({}) to {wanted}: still {heard}", setting.title, setting.command));
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            }
+        }
+        changed += 1;
+    }
+    println!("{changed} settings changed and put back");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
