@@ -1950,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "noctorium-tauri"
-version = "0.75.1"
+version = "1.0.0"
 dependencies = [
  "noctorium-client",
  "serde_json",

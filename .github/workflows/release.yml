@@ -1,0 +1,63 @@
+name: Release
+
+# A tag v<version> builds every front-end Noctorium downloads, fourteen zips, and publishes them with SHA256SUMS.txt and a file
+# named wire-<number>, from WIRE: the number of the wire they speak (see WIRE.md in Noctorium-Base). Noctorium takes
+# the newest release with its own number. The versions are this repository's own, not Noctorium's.
+#
+# Run by hand it builds everything and publishes nothing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  others:
+    name: Electron, Tauri, GTK and WinUI
+    uses: ./.github/workflows/release-others.yml
+    with:
+      version: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0' }}
+
+  rust:
+    name: Noctorium Rust
+    uses: ./.github/workflows/release-rust.yml
+    with:
+      version: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0' }}
+  release:
+    name: Publish the release
+    needs: [others, rust]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: frontend-*
+          merge-multiple: true
+      - name: Every zip by name, the checksums, and the wire it speaks
+        run: |
+          set -euo pipefail
+          cd artifacts
+          # By name, since Noctorium downloads them by name.
+          for name in electron-windows-x64 electron-linux-x64 electron-macos-arm64 electron-macos-x64 \
+              tauri-windows-x64 tauri-linux-x64 tauri-macos-arm64 tauri-macos-x64 gtk-linux-x64 winui-windows-x64 \
+              rust-windows-x64 rust-linux-x64 rust-macos-arm64 rust-macos-x64; do
+            test -f "noctorium-frontend-$name.zip" || { echo "::error::No noctorium-frontend-$name.zip."; exit 1; }
+          done
+          count=$(ls | wc -l)
+          if [ "$count" -ne 14 ]; then echo "::error::Expected 14 zips, and there are $count files."; exit 1; fi
+          sha256sum noctorium-frontend-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          # Noctorium takes the newest release with a file named for its own wire number, and passes over the others.
+          wire=$(cat ../source/WIRE)
+          [[ "$wire" =~ ^[0-9]+$ ]] || { echo "::error::WIRE is not a number"; exit 1; }
+          echo "$wire" > "wire-$wire"
+      - run: gh release create "$GITHUB_REF_NAME" artifacts/* -R "$GITHUB_REPOSITORY" --title "Noctorium front-ends ${GITHUB_REF_NAME#v}" --notes-file source/NOTES.md
