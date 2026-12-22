@@ -31,3 +31,8 @@ jobs:
         run: dotnet test tests/Noctorium.WinUI.Tests
       - name: Publish
         run: dotnet publish src/Noctorium.WinUI -c Release -r win-x64 -o out/noctorium-winui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noctorium-winui
+          path: winui/out/noctorium-winui
+          retention-days: 3
