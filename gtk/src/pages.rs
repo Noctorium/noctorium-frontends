@@ -135,7 +135,8 @@ impl App {
             .vscrollbar_policy(gtk::PolicyType::Never)
             .hscrollbar_policy(gtk::PolicyType::Automatic)
             .child(&row)
-            .min_content_height(252)
+            // Room for a title on two lines: a least content height counts for nothing with the vertical policy Never.
+            .height_request(240)
             .propagate_natural_height(true)
             .build();
         shelf.append(&sideways);
