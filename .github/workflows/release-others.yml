@@ -82,7 +82,7 @@ jobs:
       matrix:
         include:
           - { platform: windows-x64, runner: windows-latest, bundle: '', run: noctorium-tauri.exe }
-          - { platform: linux-x64, runner: ubuntu-24.04, bundle: '', run: noctorium-tauri }
+          - { platform: linux-x64, runner: ubuntu-22.04, bundle: '', run: noctorium-tauri }
           - { platform: macos-arm64, runner: macos-15, bundle: app, run: 'Noctorium Tauri.app' }
           # The Intel Mac's is cross-built on Apple silicon, three times faster than on GitHub's scarce Intel runners.
           - { platform: macos-x64, runner: macos-15, bundle: app, run: 'Noctorium Tauri.app', target: x86_64-apple-darwin }
@@ -103,6 +103,7 @@ jobs:
           version: latest
       - uses: Swatinem/rust-cache@v2
         with:
+          key: ${{ matrix.runner }}
           workspaces: |
             tauri/src-tauri
             tauri/ui
