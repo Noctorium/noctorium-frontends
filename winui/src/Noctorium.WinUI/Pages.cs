@@ -24,6 +24,7 @@ public sealed partial class MainWindow
         Screen.NowPlaying => NowPlayingPage(),
         Screen.Queue => QueuePage(),
         Screen.Connect => ConnectPage(),
+        Screen.Together => TogetherPage(),
         _ => SettingsPage(),
     };
 
@@ -675,6 +676,64 @@ public sealed partial class MainWindow
             page.Children.Add(row);
         }
         if (c.Busy) page.Children.Add(new ProgressBar { IsIndeterminate = true });
+        return page;
+    }
+
+    // -------------------------------------------------------------------------------------------- Listen together
+
+    /// <summary>A room where everyone hears the same song at the same moment.</summary>
+    private UIElement TogetherPage()
+    {
+        JsonElement Part(string name) => state.Raw.TryGetValue(name, out var part) ? part : default;
+        static string? Text(JsonElement of, string key) =>
+            of.ValueKind == JsonValueKind.Object && of.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        static bool On(JsonElement of, string key) =>
+            of.ValueKind == JsonValueKind.Object && of.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.True;
+
+        var room = Part("together");
+        var page = Column(10);
+        page.Children.Add(Top("Listen together"));
+        page.Children.Add(Words(Text(room, "says") ?? "", 14, look.Subtext, lines: 3));
+        if (Text(room, "message") is { } message) page.Children.Add(Words(message, 14, look.Accent, lines: 3));
+        if (Text(room, "code") is not { } code)
+        {
+            if (!On(Part("account"), "signedIn"))
+            {
+                page.Children.Add(Words("Rooms are for people with a Noctorium account.", 14, look.Text));
+                page.Children.Add(Row(8, Primary("Sign in in Noctorium", () => Send("showWindow", new { page = "account" }))));
+                return page;
+            }
+            var busy = On(room, "busy");
+            page.Children.Add(Words("Start a room and what is playing now comes with you, or join one with its code or link.", 14, look.Subtext, lines: 2));
+            page.Children.Add(Row(8,
+                Primary("Start a room", () => Send("startRoom")).Also(b => b.IsEnabled = !busy),
+                Secondary("Join a room", async () => { if (await Ask("Join a room", "Its code or link", "Join") is { } typed) Send("joinRoom", new { code = typed }); }).Also(b => b.IsEnabled = !busy)));
+            if (busy) page.Children.Add(new ProgressBar { IsIndeterminate = true });
+            return page;
+        }
+        page.Children.Add(Heading(code));
+        var buttons = Row(8);
+        if (Text(room, "link") is { Length: > 0 } link) buttons.Children.Add(Primary("Copy link", () => { Copy(link); Notice("Link copied", false); }));
+        buttons.Children.Add(Secondary("Leave", () => Send("leaveRoom")));
+        page.Children.Add(buttons);
+        if (On(room, "isHost"))
+        {
+            UIElement Choice(string title, string about, string field, string command)
+            {
+                var toggle = new ToggleSwitch { Header = title, IsOn = On(room, field) };
+                toggle.Toggled += (_, _) => Send(command, new { on = toggle.IsOn });
+                return Column(0, toggle, Words(about, 12.5, look.Subtext, lines: 2));
+            }
+            page.Children.Add(Choice("Everyone has the controls", "Off: only you can play, pause and skip. Anyone can still add songs.", "everyone", "roomForEveryone"));
+            page.Children.Add(Choice("Party", "Guests add songs from their phone's browser, with no app or account.", "party", "roomParty"));
+        }
+        if (Text(room, "partyLink") is { } party)
+            page.Children.Add(Row(8, Secondary("Copy the party's link for guests", () => { Copy(party); Notice("Link copied", false); })));
+        page.Children.Add(Heading("Listening"));
+        if (room.TryGetProperty("members", out var members) && members.ValueKind == JsonValueKind.Array)
+            foreach (var member in members.EnumerateArray())
+                page.Children.Add(Row(12, Icon(Glyph.People, 18, look.Subtext), Words(Text(member, "name") ?? "", 14, look.Text, bold: true),
+                    Words(On(member, "host") ? "Host" : "", 12.5, look.Subtext)));
         return page;
     }
 

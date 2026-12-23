@@ -20,7 +20,7 @@ using Windows.ApplicationModel.DataTransfer;
 namespace Noctorium.WinUI;
 
 /// <summary>The pages, in the rail's order.</summary>
-public enum Screen { Home, Search, Link, Library, Downloads, NowPlaying, Queue, Connect, Settings }
+public enum Screen { Home, Search, Link, Library, Downloads, NowPlaying, Queue, Connect, Together, Settings }
 
 public sealed partial class MainWindow : Window
 {
@@ -111,9 +111,7 @@ public sealed partial class MainWindow : Window
                 OpenInBrowser(url);
                 return;
             case News.Copy(var text):
-                var data = new DataPackage();
-                data.SetText(text);
-                Clipboard.SetContent(data);
+                Copy(text);
                 return;
             case News.Notice(var text, var error):
                 Notice(text, error);
@@ -155,6 +153,13 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private static void Copy(string text)
+    {
+        var data = new DataPackage();
+        data.SetText(text);
+        Clipboard.SetContent(data);
+    }
+
     private static bool Same(Colours a, Colours b) =>
         a.Background == b.Background && a.Panel == b.Panel && a.Card == b.Card && a.Text == b.Text && a.Subtext == b.Subtext
         && a.Accent == b.Accent && a.OnAccent == b.OnAccent && a.Light == b.Light;
@@ -164,6 +169,7 @@ public sealed partial class MainWindow : Window
     {
         (Screen.Home, "home") or (Screen.Home, "account") or (Screen.Search, "search") or (Screen.Link, "link") or (Screen.Library, "library")
             or (Screen.Downloads, "downloads") or (Screen.NowPlaying, "lyrics") or (Screen.Connect, "connect")
+            or (Screen.Together, "together") or (Screen.Together, "account")
             or (Screen.Settings, "settings") => true,
         _ => false,
     };
@@ -334,6 +340,7 @@ public sealed partial class MainWindow : Window
         top.Children.Add(NavItem(Screen.NowPlaying, Glyph.Music, "Now playing"));
         top.Children.Add(NavItem(Screen.Queue, Glyph.Queue, "Queue"));
         top.Children.Add(NavItem(Screen.Connect, Glyph.Connect, "Connect"));
+        top.Children.Add(NavItem(Screen.Together, Glyph.People, "Listen together"));
         top.Children.Add(RailHeading("PLAYLISTS"));
         railHost.Children.Add(top);
 

@@ -55,7 +55,7 @@ jobs:
           sleep 2
           cargo build
           cat > shots/take.sh <<'EOF'
-          for page in Home Search Link Library Downloads NowPlaying Queue Connect Settings; do
+          for page in Home Search Link Library Downloads NowPlaying Queue Connect Together Settings; do
             NOCTORIUM_PAGE=$page target/debug/noctorium-gtk & app=$!
             sleep 6
             import -window root "shots/$page.png"

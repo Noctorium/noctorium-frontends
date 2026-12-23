@@ -35,6 +35,7 @@ pub enum Page {
     NowPlaying,
     Queue,
     Connect,
+    Together,
     Settings,
 }
 
@@ -54,7 +55,7 @@ pub enum Start {
 }
 
 /// What each part's counter is called; a view that `watch`es one is drawn again when that part comes.
-const PARTS: [&str; 13] = ["playback", "queue", "home", "search", "library", "likes", "lyrics", "settings", "downloads", "connect", "link", "account", "connection"];
+const PARTS: [&str; 14] = ["playback", "queue", "home", "search", "library", "likes", "lyrics", "settings", "downloads", "connect", "link", "account", "together", "connection"];
 
 /// Everything the screens share. Copy: every field is a handle.
 #[derive(Clone, Copy)]
@@ -226,7 +227,7 @@ impl Ctx {
 }
 
 /// Puts `text` on the clipboard, as Noctorium's Share asks.
-fn copy(text: &str) {
+pub fn copy(text: &str) {
     let clipboard = js_sys::Reflect::get(&js_sys::global(), &"navigator".into()).and_then(|n| js_sys::Reflect::get(&n, &"clipboard".into()));
     if let Ok(clipboard) = clipboard {
         if let Ok(write) = js_sys::Reflect::get(&clipboard, &"writeText".into()).map(js_sys::Function::from) {

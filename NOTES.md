@@ -16,6 +16,7 @@ The front-ends Noctorium opens from **Settings › Front end**: Electron, Tauri,
 ## The others
 
 - **Your year** and your account's picture on Home, in every one of them.
+- **Listen together** has a page in GTK, WinUI and Tauri: start a room or join one, copy its link, and see who is listening.
 - **GTK**: the player bar, sidebar and Home at their right sizes, and lyrics that follow the song.
 - **WinUI**: the player bar in the app's order, longer titles on cards, and Settings where you chose to have it.
 

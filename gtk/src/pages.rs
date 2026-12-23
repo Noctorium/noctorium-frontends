@@ -774,6 +774,105 @@ impl App {
         scrolled(&page).upcast()
     }
 
+    /// A room where everyone hears the same song at the same moment.
+    pub fn together(self: &Rc<Self>) -> gtk::Widget {
+        let (room, signed_in) = {
+            let state = self.state.borrow();
+            let part = |name: &str| state.raw.get(name).cloned().unwrap_or(Value::Null);
+            (part("together"), part("account")["signedIn"] == true)
+        };
+        let page = page_box();
+        page.append(&label("Listen together", "title-1"));
+        let says = label(room["says"].as_str().unwrap_or_default(), "subtle");
+        says.set_wrap(true);
+        page.append(&says);
+        if let Some(message) = room["message"].as_str() {
+            page.append(&label(message, ""));
+        }
+        let sending = |text: &str, class: &str, kind: &'static str, fields: Value| {
+            let button = text_button(text, class);
+            button.set_halign(gtk::Align::Start);
+            let app = self.clone();
+            button.connect_clicked(move |_| app.send(kind, fields.clone()));
+            button
+        };
+        let Some(code) = room["code"].as_str() else {
+            if !signed_in {
+                page.append(&label("Rooms are for people with a Noctorium account.", ""));
+                page.append(&sending("Sign in in Noctorium", "accent", "showWindow", json!({ "page": "account" })));
+                return scrolled(&page).upcast();
+            }
+            let free = room["busy"] != true;
+            page.append(&label("Start a room", "title-2"));
+            page.append(&label("What is playing now comes with you.", "subtle"));
+            let start = sending("Start", "accent", "startRoom", json!({}));
+            start.set_sensitive(free);
+            page.append(&start);
+            page.append(&label("Join a room", "title-2"));
+            let join = self.entry("Its code or link, then Enter", "", "joinRoom", "code");
+            join.set_sensitive(free);
+            page.append(&join);
+            return scrolled(&page).upcast();
+        };
+        page.append(&label(code, "title-2"));
+        let copying = |text: &str, class: &str, link: &str| {
+            let button = text_button(text, class);
+            button.set_halign(gtk::Align::Start);
+            let (app, link) = (self.clone(), link.to_string());
+            button.connect_clicked(move |_| {
+                app.window.clipboard().set_text(&link);
+                app.say("Link copied");
+            });
+            button
+        };
+        let head = hbox(8);
+        if let Some(link) = room["link"].as_str().filter(|l| !l.is_empty()) {
+            head.append(&copying("Copy link", "accent", link));
+        }
+        head.append(&sending("Leave", "", "leaveRoom", json!({})));
+        page.append(&head);
+        if room["isHost"] == true {
+            for (title, about, field, kind) in [
+                ("Everyone has the controls", "Off: only you can play, pause and skip. Anyone can still add songs.", "everyone", "roomForEveryone"),
+                ("Party", "Guests add songs from their phone's browser, with no app or account.", "party", "roomParty"),
+            ] {
+                let row = hbox(12);
+                row.add_css_class("row");
+                let words = vbox(2);
+                words.set_hexpand(true);
+                words.append(&label(title, ""));
+                words.append(&label(about, "subtle"));
+                row.append(&words);
+                let switch = gtk::Switch::builder().active(room[field] == true).valign(gtk::Align::Center).build();
+                switch.update_property(&[gtk::accessible::Property::Label(title)]);
+                let app = self.clone();
+                switch.connect_state_set(move |_, on| {
+                    app.send(kind, json!({ "on": on }));
+                    glib::Propagation::Proceed
+                });
+                row.append(&switch);
+                page.append(&row);
+            }
+        }
+        if let Some(link) = room["partyLink"].as_str() {
+            page.append(&copying("Copy the party's link for guests", "", link));
+        }
+        page.append(&label("Listening", "title-2"));
+        for member in room["members"].as_array().into_iter().flatten() {
+            let row = hbox(12);
+            row.add_css_class("row");
+            row.append(&self.cover(member["avatar"].as_str(), 36, true));
+            let name = label(member["name"].as_str().unwrap_or_default(), "");
+            name.set_hexpand(true);
+            row.append(&name);
+            if member["host"] == true {
+                row.append(&label("Host", "subtle"));
+            }
+            page.append(&row);
+        }
+        scrolled(&page).upcast()
+    }
+
     pub fn settings(self: &Rc<Self>) -> gtk::Widget {
         let raw = self.state.borrow().raw.get("settings").cloned().unwrap_or(Value::Null);
         let page = page_box();

@@ -36,13 +36,14 @@ pub enum Page {
     NowPlaying,
     Queue,
     Connect,
+    Together,
     Settings,
 }
 
 impl Page {
     fn named(name: &str) -> Option<Page> {
         use Page::*;
-        [Home, Search, Link, Library, Downloads, NowPlaying, Queue, Connect, Settings].into_iter().find(|p| format!("{p:?}") == name)
+        [Home, Search, Link, Library, Downloads, NowPlaying, Queue, Connect, Together, Settings].into_iter().find(|p| format!("{p:?}") == name)
     }
 }
 
@@ -418,6 +419,7 @@ impl App {
             Page::Downloads => has("downloads"),
             Page::Queue => has("queue"),
             Page::Connect => has("connect"),
+            Page::Together => has("together") || has("account"),
             Page::Settings => has("settings"),
             Page::NowPlaying => has("queue") || has("lyrics") || (has("playback") && *self.drawn_song.borrow() != self.song_mark()),
         };
@@ -464,6 +466,7 @@ impl App {
             }
             Page::Queue => self.queue(),
             Page::Connect => self.connect(),
+            Page::Together => self.together(),
             Page::Settings => self.settings(),
         };
         self.content.append(&widget);
@@ -506,6 +509,7 @@ impl App {
             (Page::NowPlaying, "Now playing", "audio-x-generic-symbolic"),
             (Page::Queue, "Queue", "view-list-symbolic"),
             (Page::Connect, "Connect", "network-wireless-symbolic"),
+            (Page::Together, "Listen together", "system-users-symbolic"),
         ] {
             rail.append(&self.nav_button(page, title, icon));
         }

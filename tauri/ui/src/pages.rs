@@ -195,6 +195,7 @@ pub fn page(ctx: Ctx, page: Page) -> AnyView {
         Page::NowPlaying => now_playing(ctx),
         Page::Queue => queue(ctx),
         Page::Connect => connect(ctx),
+        Page::Together => together(ctx),
         Page::Settings => settings(ctx),
     }
 }
@@ -258,6 +259,7 @@ pub fn rail(ctx: Ctx) -> impl IntoView {
             {nav(Page::NowPlaying, "Now playing", "note")}
             {nav(Page::Queue, "Queue", "queue")}
             {nav(Page::Connect, "Connect", "connect")}
+            {nav(Page::Together, "Listen together", "together")}
             <div class="group">"PLAYLISTS"</div>
             <div class="playlists">{playlists}</div>
             {move || { ctx.watch("settings"); (!settings_on_home(ctx)).then(|| nav(Page::Settings, "Settings", "settings")) }}
@@ -927,6 +929,102 @@ fn connect(ctx: Ctx) -> AnyView {
         .into_any()
     };
     view! { <div class="page"><h1>"Connect"</h1>{body}</div> }.into_any()
+}
+
+/// A room where everyone hears the same song at the same moment.
+fn together(ctx: Ctx) -> AnyView {
+    let part = move |name: &str| ctx.s(|s| s.raw.get(name).cloned().unwrap_or(Value::Null));
+    let copying = move |text: &'static str, accent: bool, link: String| {
+        button(text, accent, move || {
+            crate::copy(&link);
+            ctx.say("Link copied".into());
+        })
+    };
+    let body = move || {
+        ctx.watch("together");
+        ctx.watch("account");
+        let room = part("together");
+        let words = |key: &str| room[key].as_str().unwrap_or_default().to_string();
+        let said = view! {
+            <p class="subtle">{words("says")}</p>
+            {room["message"].as_str().map(|m| view! { <p role="status">{m.to_string()}</p> })}
+        };
+        if room["code"].is_null() {
+            if part("account")["signedIn"] != true {
+                return view! {
+                    {said}
+                    <p>"Rooms are for people with a Noctorium account."</p>
+                    <div class="head">{button("Sign in in Noctorium", true, move || ctx.send("showWindow", json!({ "page": "account" })))}</div>
+                }
+                .into_any();
+            }
+            let busy = room["busy"] == true;
+            return view! {
+                {said}
+                <h2>"Start a room"</h2>
+                <p class="subtle">"What is playing now comes with you."</p>
+                <div class="head">
+                    {if busy { spinner() } else { button("Start", true, move || ctx.send("startRoom", json!({}))) }}
+                </div>
+                <h2>"Join a room"</h2>
+                <input class="entry" autocomplete="off" spellcheck="false" aria-label="Room code or link" placeholder="Its code or link, then Enter" disabled=busy
+                    on:keydown=move |ev: leptos::ev::KeyboardEvent| {
+                        let code = event_target_value(&ev).trim().to_string();
+                        if ev.key() == "Enter" && !code.is_empty() {
+                            ctx.send("joinRoom", json!({ "code": code }));
+                        }
+                    }/>
+            }
+            .into_any();
+        }
+        let switches = (room["isHost"] == true).then(|| {
+            [
+                ("Everyone has the controls", "Off: only you can play, pause and skip. Anyone can still add songs.", "everyone", "roomForEveryone"),
+                ("Party", "Guests add songs from their phone's browser, with no app or account.", "party", "roomParty"),
+            ]
+            .into_iter()
+            .map(|(title, about, field, kind)| {
+                let on = room[field] == true;
+                view! {
+                    <label class="row switch-row">
+                        <span class="words grow"><span class="title">{title}</span><span class="subtle">{about}</span></span>
+                        <input type="checkbox" role="switch" class="switch" checked=on
+                            on:change=move |ev| ctx.send(kind, json!({ "on": event_target_checked(&ev) }))/>
+                    </label>
+                }
+            })
+            .collect_view()
+        });
+        let members = room["members"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|m| {
+                view! {
+                    <div class="row">
+                        {cover(ctx, m["avatar"].as_str(), 36, true)}
+                        <span class="words grow"><span class="title">{m["name"].as_str().unwrap_or_default().to_string()}</span></span>
+                        {(m["host"] == true).then(|| view! { <span class="subtle">"Host"</span> })}
+                    </div>
+                }
+            })
+            .collect_view();
+        let link = words("link");
+        view! {
+            {said}
+            <h2>{words("code")}</h2>
+            <div class="head">
+                {(!link.is_empty()).then(|| copying("Copy link", true, link))}
+                {button("Leave", false, move || ctx.send("leaveRoom", json!({})))}
+            </div>
+            <div class="list">{switches}</div>
+            <div class="head">{room["partyLink"].as_str().map(|l| copying("Copy the party's link for guests", false, l.to_string()))}</div>
+            <h2>"Listening"</h2>
+            <div class="list">{members}</div>
+        }
+        .into_any()
+    };
+    view! { <div class="page"><h1>"Listen together"</h1>{body}</div> }.into_any()
 }
 
 fn settings(ctx: Ctx) -> AnyView {

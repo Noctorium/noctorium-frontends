@@ -58,7 +58,7 @@ public sealed partial class MainWindow
     private static class Glyph
     {
         public const string Home = "\uE80F", Search = "\uE721", Link = "\uE71B", Library = "\uE8F1", Download = "\uE896",
-            Music = "\uEC4F", Queue = "\uEA37", Connect = "\uE703", Settings = "\uE713", Play = "\uE768", Pause = "\uE769",
+            Music = "\uEC4F", Queue = "\uEA37", Connect = "\uE703", People = "\uE716", Settings = "\uE713", Play = "\uE768", Pause = "\uE769",
             Previous = "\uE892", Next = "\uE893", Shuffle = "\uE8B1", Repeat = "\uE8EE", RepeatOne = "\uE8ED",
             Volume = "\uE767", Mute = "\uE74F", Heart = "\uEB51", HeartFull = "\uEB52", More = "\uE712", Pin = "\uE718",
             Back = "\uE72B", Refresh = "\uE72C", Add = "\uE710", Delete = "\uE74D", Close = "\uE711", Up = "\uE70E",
