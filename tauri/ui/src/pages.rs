@@ -980,7 +980,7 @@ fn together(ctx: Ctx) -> AnyView {
         let switches = (room["isHost"] == true).then(|| {
             [
                 ("Everyone has the controls", "Off: only you can play, pause and skip. Anyone can still add songs.", "everyone", "roomForEveryone"),
-                ("Party", "Guests add songs from their phone's browser, with no app or account.", "party", "roomParty"),
+                ("Party", "Friends with a Noctorium account add songs from their phone's browser, no app needed.", "party", "roomParty"),
             ]
             .into_iter()
             .map(|(title, about, field, kind)| {
@@ -1018,7 +1018,7 @@ fn together(ctx: Ctx) -> AnyView {
                 {button("Leave", false, move || ctx.send("leaveRoom", json!({})))}
             </div>
             <div class="list">{switches}</div>
-            <div class="head">{room["partyLink"].as_str().map(|l| copying("Copy the party's link for guests", false, l.to_string()))}</div>
+            <div class="head">{room["partyLink"].as_str().map(|l| copying("Copy the party's link", false, l.to_string()))}</div>
             <h2>"Listening"</h2>
             <div class="list">{members}</div>
         }

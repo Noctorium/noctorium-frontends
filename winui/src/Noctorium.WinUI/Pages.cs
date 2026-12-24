@@ -725,10 +725,10 @@ public sealed partial class MainWindow
                 return Column(0, toggle, Words(about, 12.5, look.Subtext, lines: 2));
             }
             page.Children.Add(Choice("Everyone has the controls", "Off: only you can play, pause and skip. Anyone can still add songs.", "everyone", "roomForEveryone"));
-            page.Children.Add(Choice("Party", "Guests add songs from their phone's browser, with no app or account.", "party", "roomParty"));
+            page.Children.Add(Choice("Party", "Friends with a Noctorium account add songs from their phone's browser, no app needed.", "party", "roomParty"));
         }
         if (Text(room, "partyLink") is { } party)
-            page.Children.Add(Row(8, Secondary("Copy the party's link for guests", () => { Copy(party); Notice("Link copied", false); })));
+            page.Children.Add(Row(8, Secondary("Copy the party's link", () => { Copy(party); Notice("Link copied", false); })));
         page.Children.Add(Heading("Listening"));
         if (room.TryGetProperty("members", out var members) && members.ValueKind == JsonValueKind.Array)
             foreach (var member in members.EnumerateArray())

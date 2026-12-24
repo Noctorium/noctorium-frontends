@@ -834,7 +834,7 @@ impl App {
         if room["isHost"] == true {
             for (title, about, field, kind) in [
                 ("Everyone has the controls", "Off: only you can play, pause and skip. Anyone can still add songs.", "everyone", "roomForEveryone"),
-                ("Party", "Guests add songs from their phone's browser, with no app or account.", "party", "roomParty"),
+                ("Party", "Friends with a Noctorium account add songs from their phone's browser, no app needed.", "party", "roomParty"),
             ] {
                 let row = hbox(12);
                 row.add_css_class("row");
@@ -855,7 +855,7 @@ impl App {
             }
         }
         if let Some(link) = room["partyLink"].as_str() {
-            page.append(&copying("Copy the party's link for guests", "", link));
+            page.append(&copying("Copy the party's link", "", link));
         }
         page.append(&label("Listening", "title-2"));
         for member in room["members"].as_array().into_iter().flatten() {

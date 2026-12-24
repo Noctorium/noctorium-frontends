@@ -262,7 +262,7 @@ pub fn together(ui: &mut Ui, view: &mut View, state: &State) {
     if on(&room, "isHost") {
         for (title, detail, key, command) in [
             ("Everyone has the controls", "Off: only you can play, pause and skip. Anyone can still add songs.", "everyone", "roomForEveryone"),
-            ("Party", "Guests add songs from their phone's browser, with no app or account.", "party", "roomParty"),
+            ("Party", "Friends with a Noctorium account add songs from their phone's browser, no app needed.", "party", "roomParty"),
         ] {
             let is = on(&room, key);
             card(ui, view, title, detail, None, |ui, view| {
