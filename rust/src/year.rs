@@ -26,11 +26,14 @@ pub struct Leaf {
     list: Vec<String>,
 }
 
+/// Filled in by the thread that asks: none until it has the answer; then the pages, or none with too few plays.
+type Found = Arc<Mutex<Option<Option<Vec<Leaf>>>>>;
+
 #[derive(Default)]
 pub struct Year {
     page: usize,
-    /// None until asked for; then the pages, or none with too few plays.
-    found: Option<Arc<Mutex<Option<Option<Vec<Leaf>>>>>>,
+    /// None until asked for.
+    found: Option<Found>,
 }
 
 fn hour_name(hour: u64) -> String {

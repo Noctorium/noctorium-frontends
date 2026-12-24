@@ -82,7 +82,7 @@ impl Page {
             Page::Link => "LINK".to_string(),
             page => page.label().to_uppercase(),
         };
-        !state.settings.desktop.hidden_pages.iter().any(|h| *h == name)
+        !state.settings.desktop.hidden_pages.contains(&name)
     }
 }
 
