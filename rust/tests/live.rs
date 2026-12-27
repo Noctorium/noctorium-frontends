@@ -166,7 +166,7 @@ fn every_screen_against_noctorium() {
         field.click();
         field.type_text(name);
         harness.run_steps(2);
-        click(&mut harness, "Create");
+        click(&mut harness, "Make it");
         wait(&mut harness, "the new playlist", |s| s.library.local.iter().any(|l| l.title == name));
     }
     let playing = harness.state().state().current().cloned().unwrap();
