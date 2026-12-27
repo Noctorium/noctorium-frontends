@@ -1,0 +1,823 @@
+// The pieces drawn the same way on every page, each after its counterpart in the desktop app.
+
+import { Look, Pictures, T, Words, Icon, Badge, Cover, I } from "look.slint";
+import { Song, List, Shelf, Choice, Bridge, Now, Over, Shape } from "state.slint";
+
+/// What is drawn in Rust, at one unit to a pixel.
+export component Drawing {
+    in property <[Shape]> shapes;
+    for shape in root.shapes: Path {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        commands: shape.path;
+        fill: shape.fill;
+        stroke: shape.stroke;
+        stroke-width: shape.thick * 1px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+}
+
+/// Something pressed, with its name for screen readers and a hint once it is pointed at for a moment.
+export component Press inherits TouchArea {
+    in property <string> name;
+    in property <string> hint;
+    callback menu(length, length);
+    mouse-cursor: pointer;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+            root.menu(root.absolute-position.x + root.mouse-x, root.absolute-position.y + root.mouse-y);
+        }
+    }
+    changed has-hover => {
+        if root.hint != "" {
+            if self.has-hover {
+                Over.hint = root.hint;
+                Over.hint-x = root.absolute-position.x + root.width / 2;
+                Over.hint-y = root.absolute-position.y;
+            } else if Over.hint == root.hint {
+                Over.hint = "";
+            }
+        }
+    }
+    clicked => { Over.hint = ""; }
+}
+
+/// A small round icon button, lit when `active`.
+export component IconButton inherits Rectangle {
+    in property <int> icon;
+    in property <length> side: 34px;
+    in property <bool> active;
+    in property <string> hint;
+    in property <color> lit: Look.accent;
+    in property <color> quiet: Look.subtext;
+    in property <color> strong: Look.text;
+    out property <bool> has-hover: touch.has-hover;
+    callback clicked();
+    callback menu(length, length);
+    callback notch(int);
+    width: root.side;
+    height: root.side;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    circle := Rectangle {
+        border-radius: self.width / 2;
+        background: root.strong.with-alpha((touch.has-hover ? 0.08 : 0) + (touch.pressed ? 0.06 : 0));
+        animate background { duration: Look.quick; }
+    }
+    Icon {
+        icon: root.icon;
+        side: round(root.side * 0.54 / 1px) * 1px;
+        tint: root.active ? root.lit : touch.has-hover ? root.strong : root.quiet;
+    }
+    touch := Press {
+        name: root.hint;
+        hint: root.hint;
+        mouse-cursor: default;
+        clicked => { root.clicked(); }
+        menu(x, y) => { root.menu(x, y); }
+        scroll-event(e) => {
+            if e.delta-y == 0 { return reject; }
+            root.notch(e.delta-y > 0 ? 1 : -1);
+            return accept;
+        }
+    }
+}
+
+/// A chip: a rounded choice, lit when chosen.
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <int> icon: -1;
+    in property <length> tall: 40px;
+    in property <string> hint;
+    callback clicked();
+    callback menu(length, length);
+    height: root.tall;
+    horizontal-stretch: 0;
+    border-radius: Look.corner(10px);
+    border-width: 1px;
+    border-color: root.on ? Look.accent.with-alpha(0.45) : Look.ink(0.24);
+    background: root.on ? Look.wash(0.28) : Look.ink(touch.has-hover ? 0.07 : 0);
+    animate background { duration: Look.quick; }
+    HorizontalLayout {
+        padding-left: root.icon >= 0 ? 8px : 14px;
+        padding-right: root.icon >= 0 ? 16px : 14px;
+        spacing: 7px;
+        if root.icon >= 0: VerticalLayout { alignment: center; Icon { icon: root.icon; side: 16px; tint: Look.accent; } }
+        T {
+            text: root.text;
+            size: 13;
+            overflow: clip;
+            font-weight: root.on || root.icon >= 0 ? 600 : 400;
+            color: root.on ? Look.accent : root.icon >= 0 ? Look.text : Look.subtext;
+        }
+    }
+    touch := Press {
+        name: root.text;
+        hint: root.hint;
+        clicked => { root.clicked(); }
+        menu(x, y) => { root.menu(x, y); }
+    }
+}
+
+/// Chips that wrap.
+export component Chips inherits FlexboxLayout {
+    in property <[Choice]> choices;
+    in property <length> tall: 40px;
+    callback picked(int);
+    callback menu(int, length, length);
+    flex-wrap: wrap;
+    flex-direction: row;
+    alignment: start;
+    spacing: 8px;
+    for choice[i] in root.choices: Chip {
+        text: choice.title;
+        on: choice.on;
+        icon: choice.icon;
+        tall: root.tall;
+        hint: choice.about;
+        clicked => { root.picked(i); }
+        menu(x, y) => { root.menu(i, x, y); }
+    }
+}
+
+/// A button with round ends: filled, or outlined with no `fill`.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <int> icon: -1;
+    in property <color> fill: transparent;
+    in property <color> ink: Look.text;
+    in property <length> tall: 40px;
+    in property <string> hint;
+    callback clicked();
+    height: root.tall;
+    horizontal-stretch: 0;
+    border-radius: min(Look.corner(root.tall / 2), root.tall / 2);
+    border-width: root.fill.alpha > 0 ? 0px : 1px;
+    border-color: Look.ink(0.24);
+    background: root.fill;
+    Rectangle {
+        border-radius: root.border-radius;
+        background: Look.ink(touch.has-hover ? 0.1 : 0);
+        animate background { duration: Look.quick; }
+    }
+    HorizontalLayout {
+        padding-left: root.tall < 36px ? 12px : 20px;
+        padding-right: self.padding-left;
+        spacing: 7px;
+        if root.icon >= 0: VerticalLayout { alignment: center; Icon { icon: root.icon; side: 17px; tint: root.ink; } }
+        T { text: root.text; size: root.tall < 36px ? 12 : 14; font-weight: 600; color: root.ink; overflow: clip; }
+    }
+    touch := Press { name: root.text; hint: root.hint; clicked => { root.clicked(); } }
+}
+
+/// A filled button in the accent, for Play and the like.
+export component Primary inherits Pill { fill: Look.accent; ink: Look.on-accent; }
+
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    in property <string> name;
+    callback toggled();
+    width: 44px;
+    height: 24px;
+    horizontal-stretch: 0;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: scope.has-focus ? Look.text : Look.line;
+    background: root.on ? Look.accent : Look.panel;
+    animate background { duration: Look.quick; }
+    Rectangle {
+        x: root.on ? 24px : 4px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.on ? Look.on-accent : Look.subtext;
+        animate x { duration: Look.quick; }
+    }
+    accessible-role: checkbox;
+    accessible-label: root.name;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.toggled(); }
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" { root.toggled(); return accept; }
+            return reject;
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
+}
+
+/// Whether something is being typed in, so that letters are letters.
+export global Typing {
+    in-out property <int> fields;
+    /// Counts up when a box is done with, for the window to take the keys back.
+    in-out property <int> let-go;
+}
+
+/// A box to write in.
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> hint;
+    in property <string> name: root.hint;
+    in property <int> icon: -1;
+    in property <float> size: 14;
+    in property <length> pad: 12px;
+    in property <int> most: 500;
+    callback typed(string);
+    callback entered(string);
+    callback escaped();
+    public function take-caret() { input.focus(); input.select-all(); }
+    public function paste() { input.text = ""; input.focus(); input.paste(); }
+    height: Look.size(root.size) + 24px;
+    background: Look.card;
+    border-radius: Look.corner(10px);
+    border-width: 1px;
+    border-color: input.has-focus ? Look.accent : Look.line;
+    HorizontalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        spacing: 10px;
+        if root.icon >= 0: VerticalLayout { alignment: center; Icon { icon: root.icon; side: 20px; tint: Look.subtext; } }
+        clip := Rectangle {
+            clip: true;
+            min-width: 40px;
+            T {
+                width: 100%;
+                text: root.hint;
+                size: root.size;
+                color: Look.subtext.with-alpha(0.6);
+                visible: input.text == "" && input.preedit-text == "";
+            }
+            input := TextInput {
+                x: min(0px, max(clip.width - self.width - 2px, self.away));
+                private property <length> away: 0px;
+                width: max(clip.width, self.preferred-width + 2px);
+                height: 100%;
+                font-size: Look.size(root.size);
+                font-family: Look.font;
+                letter-spacing: 0.4px;
+                color: Look.text;
+                selection-background-color: Look.wash(0.45);
+                selection-foreground-color: Look.text;
+                text-cursor-width: 1.5px;
+                vertical-alignment: center;
+                single-line: true;
+                accessible-label: root.name;
+                cursor-position-changed(at) => {
+                    if at.x + self.away < 0px { self.away = -at.x; }
+                    else if at.x + self.away > clip.width - 4px { self.away = clip.width - at.x - 4px; }
+                }
+                edited => {
+                    if self.text.character-count > root.most { self.undo(); }
+                    root.typed(self.text);
+                }
+                accepted => { root.entered(self.text); }
+                key-pressed(e) => {
+                    if e.text == Key.Escape { root.escaped(); Typing.let-go += 1; return accept; }
+                    return reject;
+                }
+                changed has-focus => { Typing.fields += self.has-focus ? 1 : -1; }
+            }
+        }
+    }
+}
+
+/// A box and the button that hands over what was written in it.
+export component Written inherits HorizontalLayout {
+    in property <string> hint;
+    in property <string> name: root.hint;
+    in property <string> button;
+    /// What Noctorium has now, to start from; emptied once handed over where there is none.
+    in property <string> now;
+    in property <length> wide: 260px;
+    callback given(string);
+    spacing: 8px;
+    alignment: start;
+    function give() {
+        if field.text != "" && field.text != root.now {
+            root.given(field.text);
+            if root.now == "" { field.text = ""; }
+        }
+    }
+    changed now => { field.text = root.now; }
+    init => { field.text = root.now; }
+    field := Field { width: root.wide; hint: root.hint; name: root.name; most: 200; entered => { root.give(); } }
+    Pill { text: root.button; clicked => { root.give(); } }
+}
+
+export component Slider inherits Rectangle {
+    in property <float> value;
+    in property <float> least: 0;
+    in property <float> most: 1;
+    in property <float> step: 0.05;
+    in property <string> name;
+    in-out property <float> held: root.least - 1;
+    out property <float> shown: root.held >= root.least ? root.held : root.value;
+    /// Let go of there, and every step on the way.
+    callback chosen(float);
+    callback moved(float);
+    min-width: 120px;
+    height: 24px;
+    property <float> along: clamp((root.shown - root.least) / (root.most - root.least), 0, 1);
+    pure function read(x: length) -> float {
+        return clamp(round((root.least + clamp((x - 8px) / (root.width - 16px), 0, 1) * (root.most - root.least)) / root.step) * root.step, root.least, root.most);
+    }
+    Rectangle { x: 8px; width: parent.width - 16px; height: 4px; border-radius: 2px; background: Look.ink(0.2); }
+    Rectangle { x: 8px; width: (parent.width - 16px) * root.along; height: 4px; border-radius: 2px; background: Look.accent; }
+    Rectangle { x: (parent.width - 16px) * root.along; width: 16px; height: 16px; border-radius: 8px; background: Look.accent; }
+    accessible-role: slider;
+    accessible-label: root.name;
+    accessible-value: root.shown;
+    accessible-value-minimum: root.least;
+    accessible-value-maximum: root.most;
+    accessible-value-step: root.step;
+    accessible-action-increment => { root.chosen(min(root.most, root.shown + root.step)); }
+    accessible-action-decrement => { root.chosen(max(root.least, root.shown - root.step)); }
+    accessible-action-set-value(v) => { if v.is-float() { root.chosen(clamp(v.to-float(), root.least, root.most)); } }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                root.held = root.read(self.mouse-x);
+                root.moved(root.held);
+            } else if e.kind == PointerEventKind.up && root.held >= root.least {
+                root.chosen(root.held);
+                root.held = root.least - 1;
+            } else if e.kind == PointerEventKind.cancel {
+                root.held = root.least - 1;
+            }
+        }
+        moved => {
+            if self.pressed && root.held != root.read(self.mouse-x) {
+                root.held = root.read(self.mouse-x);
+                root.moved(root.held);
+            }
+        }
+    }
+}
+
+export component Progress inherits Rectangle {
+    in property <float> along;
+    /// Going to and fro, for what cannot say how far it is.
+    in property <bool> unsure;
+    height: 4px;
+    border-radius: self.height / 2;
+    background: Look.ink(0.14);
+    clip: true;
+    Rectangle {
+        property <float> to-and-fro: Look.moving && root.unsure ? 0.5 - 0.5 * cos(mod(animation-tick(), 2s) / 2s * 360deg) : 0;
+        x: root.unsure ? (parent.width - self.width) * self.to-and-fro : 0px;
+        width: parent.width * (root.unsure ? 0.3 : clamp(root.along, 0, 1));
+        border-radius: self.height / 2;
+        background: Look.accent;
+    }
+}
+
+// ------------------------------------------------------------------------------------------------------ headings
+
+export component Title inherits T { size: 32; font-weight: 700; }
+
+/// A shelf's heading and the line under it.
+export component Heading inherits VerticalLayout {
+    in property <string> text;
+    in property <string> line;
+    spacing: 2px;
+    padding-bottom: 8px;
+    T { text: root.text; size: 21; font-weight: 700; }
+    if root.line != "": T { text: root.line; size: 12; color: Look.subtext.with-alpha(0.8); }
+}
+
+/// A page with nothing on it yet, and why.
+export component Empty inherits VerticalLayout {
+    in property <string> title;
+    in property <string> line;
+    padding-top: 60px;
+    spacing: 6px;
+    T { text: root.title; size: 22; font-weight: 700; horizontal-alignment: center; }
+    Words { text: root.line; horizontal-alignment: center; }
+}
+
+// -------------------------------------------------------------------------------------------------------- scrolling
+
+/// What scrolls: `content` is as tall as its own layout says, `top` how far down it is.
+export component Scroll inherits Rectangle {
+    /// How far up the content is, to be kept while the page is away.
+    in-out property <length> at <=> flick.content-y;
+    in property <length> foot;
+    out property <length> top: -flick.content-y;
+    out property <length> seen: root.height;
+    property <bool> gliding;
+    Timer { interval: 480ms; running: root.gliding; triggered => { root.gliding = false; } }
+    public function to(y: length) {
+        root.gliding = false;
+        flick.content-y = -clamp(y, 0px, max(0px, flick.content-height - flick.height));
+    }
+    public function glide-to(y: length, smoothly: bool) {
+        root.gliding = smoothly && Look.moving;
+        flick.content-y = -clamp(y, 0px, max(0px, flick.content-height - flick.height));
+    }
+    clip: true;
+    flick := Flickable {
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: max(self.height, inside.preferred-height + root.foot);
+        animate content-y { duration: root.gliding ? 450ms : 0ms; easing: ease-in-out; }
+        inside := VerticalLayout {
+            y: 0;
+            width: flick.width;
+            height: self.preferred-height;
+            alignment: start;
+            @children
+        }
+    }
+    // The scroll bar, shown where there is more than fits.
+    if flick.content-height > flick.height + 1px: bar := Rectangle {
+        x: parent.width - 10px;
+        width: 10px;
+        property <length> thumb: max(32px, self.height * (flick.height / flick.content-height));
+        property <length> room: self.height - self.thumb;
+        Rectangle {
+            x: parent.width - self.width - 2px;
+            width: grab.has-hover || grab.pressed ? 7px : 4px;
+            y: parent.room * (root.top / (flick.content-height - flick.height));
+            height: parent.thumb;
+            border-radius: self.width / 2;
+            background: Look.ink(grab.has-hover || grab.pressed ? 0.4 : 0.18);
+            animate width, background { duration: Look.quick; }
+        }
+        grab := TouchArea {
+            property <length> from;
+            property <length> was;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    if self.mouse-y < parent.room * (root.top / (flick.content-height - flick.height)) || self.mouse-y > parent.room * (root.top / (flick.content-height - flick.height)) + parent.thumb {
+                        root.to((self.mouse-y - parent.thumb / 2) / parent.room * (flick.content-height - flick.height));
+                    }
+                    self.from = self.mouse-y;
+                    self.was = root.top;
+                }
+            }
+            moved => { root.to(self.was + (self.mouse-y - self.from) / parent.room * (flick.content-height - flick.height)); }
+        }
+    }
+}
+
+/// What scrolls sideways, on the wheel too when it is held with Shift or the wheel has a sideways of its own; with an
+/// arrow at either end while there is more that way.
+export component Sideways inherits Rectangle {
+    in property <length> fade: 0px;
+    property <length> most: max(0px, flick.content-width - flick.width);
+    height: inside.preferred-height;
+    flick := Flickable {
+        mouse-drag-pan-enabled: false;
+        content-width: max(self.width, inside.preferred-width);
+        content-height: self.height;
+        animate content-x { duration: Look.moving && !flick-touch ? 260ms : 0ms; easing: ease-out; }
+        inside := HorizontalLayout {
+            alignment: start;
+            width: max(flick.width, self.preferred-width);
+            @children
+        }
+    }
+    property <bool> flick-touch;
+    for left in [true, false]: Rectangle {
+        property <bool> there: left ? flick.content-x < -1px : -flick.content-x < root.most - 1px;
+        x: left ? 6px : root.width - self.width - 6px;
+        y: root.fade > 0 ? (root.fade - self.height) / 2 : (root.height - self.height) / 2;
+        width: 36px;
+        height: 36px;
+        visible: self.there;
+        border-radius: 18px;
+        background: Look.raised.with-alpha(arrow.has-hover ? 1 : 0.85);
+        border-width: 1px;
+        border-color: Look.line;
+        Icon { icon: left ? I.back : I.chevron-right; side: 20px; tint: Look.text; }
+        arrow := Press {
+            name: left ? "Back along the shelf" : "Further along the shelf";
+            clicked => { flick.content-x = clamp(flick.content-x + (left ? 1 : -1) * flick.width * 0.8, -root.most, 0px); }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- songs and cards
+
+/// A name that opens an artist's page.
+export component ArtistName inherits Rectangle {
+    in property <string> name;
+    in property <float> size: 12;
+    in property <color> ink: Look.subtext;
+    callback clicked();
+    horizontal-stretch: 0;
+    min-width: 0;
+    preferred-width: words.preferred-width;
+    height: words.preferred-height;
+    words := T { width: 100%; text: root.name; size: root.size; color: root.ink; }
+    if touch.has-hover: Rectangle { y: parent.height - 1px; height: 1px; background: root.ink; }
+    touch := Press { name: root.name; clicked => { root.clicked(); } }
+}
+
+/// The artists under a song, each name opening their page.
+export component Artists inherits HorizontalLayout {
+    in property <Song> song;
+    in property <string> list;
+    in property <int> index;
+    in property <float> size: 12;
+    in property <color> ink: Look.subtext;
+    alignment: start;
+    if root.song.a0 == "": T { text: root.song.line; size: root.size; color: root.ink; }
+    if root.song.a0 != "": ArtistName { name: root.song.a0; size: root.size; ink: root.ink; clicked => { Bridge.artist(root.list, root.index, root.song.a0); } }
+    if root.song.a1 != "": T { text: ", "; size: root.size; color: root.ink; overflow: clip; }
+    if root.song.a1 != "": ArtistName { name: root.song.a1; size: root.size; ink: root.ink; clicked => { Bridge.artist(root.list, root.index, root.song.a1); } }
+    if root.song.a2 != "": T { text: ", "; size: root.size; color: root.ink; overflow: clip; }
+    if root.song.a2 != "": ArtistName { name: root.song.a2; size: root.size; ink: root.ink; clicked => { Bridge.artist(root.list, root.index, root.song.a2); } }
+    if root.song.rest != "": T { text: root.song.rest; size: root.size; color: root.ink; }
+}
+
+/// Keeps the song on this computer: a ring while it comes, a tick once it is here.
+export component DownloadButton inherits Rectangle {
+    in property <Song> song;
+    in property <string> list;
+    in property <int> index;
+    in property <length> side: 34px;
+    width: root.side;
+    height: root.side;
+    if root.song.kept != 1: IconButton {
+        icon: root.song.kept == 2 ? I.check : I.download;
+        side: root.side;
+        active: root.song.kept == 2;
+        hint: root.song.kept == 2 ? "Downloaded" : "Download";
+        clicked => { if root.song.kept == 0 { Bridge.song("download", root.list, root.index); } }
+    }
+    if root.song.kept == 1: ring := Rectangle {
+        property <length> r: root.side * 0.25;
+        property <angle> turn: clamp(root.song.progress, 0.02, 0.999) * 360deg;
+        Rectangle { width: parent.r * 2 + 2px; height: self.width; border-radius: self.width / 2; border-width: 2px; border-color: Look.ink(0.2); }
+        Path {
+            width: root.side;
+            height: root.side;
+            viewbox-width: 100;
+            viewbox-height: 100;
+            stroke: Look.accent;
+            stroke-width: 2px;
+            MoveTo { x: 50; y: 25; }
+            ArcTo { x: 50 + 25 * sin(ring.turn); y: 50 - 25 * cos(ring.turn); radius-x: 25; radius-y: 25; sweep: true; large-arc: ring.turn > 180deg; }
+        }
+        Press { name: "Cancel the download"; hint: "Downloading: click to cancel"; clicked => { Bridge.song("cancelDownload", root.list, root.index); } }
+    }
+}
+
+export component LikeButton inherits IconButton {
+    in property <Song> song;
+    in property <string> list;
+    in property <int> index;
+    icon: root.song.liked ? I.heart-filled : I.heart;
+    active: root.song.liked;
+    hint: root.song.liked ? "Unlike" : "Like";
+    clicked => { Bridge.song("like", root.list, root.index); }
+}
+
+/// A song in a list: its number or cover, title and artists, service, length, heart and menu.
+export component SongRow inherits Rectangle {
+    in property <Song> song;
+    in property <string> list;
+    in property <int> index;
+    in property <int> number;
+    property <bool> playing: Now.has && Now.song.key == root.song.key;
+    callback clicked();
+    clicked => { Bridge.play(root.list, root.index); }
+    height: 64px;
+    border-radius: Look.corner(12px);
+    background: Look.card.with-alpha(0.55);
+    Rectangle {
+        border-radius: root.border-radius;
+        background: root.playing ? Look.accent.with-alpha(0.16) : Look.ink(touch.has-hover ? 0.06 : 0);
+        animate background { duration: Look.quick; }
+    }
+    touch := Press {
+        name: root.song.title;
+        mouse-cursor: default;
+        clicked => { root.clicked(); }
+        menu(x, y) => { Bridge.song-menu(root.list, root.index, x, y); }
+    }
+    HorizontalLayout {
+        padding: 8px;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 4px;
+        if root.number > 0: T { width: 28px; text: root.number; size: 13; horizontal-alignment: center; color: root.playing ? Look.accent : Look.subtext; overflow: clip; }
+        Cover { width: 48px; url: root.song.cover; }
+        Rectangle { width: 4px; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            min-width: 60px;
+            T { text: root.song.title; size: 15; font-weight: 600; color: root.playing ? Look.accent : Look.text; }
+            Artists { song: root.song; list: root.list; index: root.index; }
+        }
+        VerticalLayout { alignment: center; padding-right: 6px; Badge { provider: root.song.provider; side: 18px; } }
+        if root.song.time != "": T { text: root.song.time; size: 12; color: Look.subtext; overflow: clip; }
+        VerticalLayout { alignment: center; LikeButton { song: root.song; list: root.list; index: root.index; } }
+        VerticalLayout { alignment: center; DownloadButton { song: root.song; list: root.list; index: root.index; } }
+        VerticalLayout {
+            alignment: center;
+            more := IconButton { icon: I.more; hint: "More"; clicked => { Bridge.song-menu(root.list, root.index, more.absolute-position.x, more.absolute-position.y + more.height); } }
+        }
+    }
+}
+
+/// A list of songs of which only the rows on the screen exist: thousands cost what a few do. `top` and `seen` are the
+/// page's scroll; `grip` is for a playlist whose order can be changed.
+export component SongList inherits Rectangle {
+    in property <[Song]> songs;
+    in property <string> list;
+    in property <bool> numbered: true;
+    in property <bool> grip;
+    in property <length> top;
+    in property <length> seen;
+    in property <length> pitch: 74px;
+    /// The row held, and where it would land.
+    property <int> held: -1;
+    property <int> over: -1;
+    height: root.songs.length * root.pitch;
+    property <int> first: clamp(floor((root.top - root.y) / root.pitch), 0, max(0, root.songs.length - 1));
+    property <int> count: clamp(ceil(root.seen / root.pitch) + 1, 0, max(0, root.songs.length - root.first));
+    for n in root.count: row := Rectangle {
+        property <int> i: root.first + n;
+        y: self.i * root.pitch;
+        height: root.pitch;
+        SongRow {
+            x: root.grip ? 24px : 0px;
+            y: 0;
+            width: parent.width - self.x;
+            song: root.songs[row.i];
+            list: root.list;
+            index: row.i;
+            number: root.numbered ? row.i + 1 : 0;
+            opacity: root.held == row.i ? 0.5 : 1;
+        }
+        if root.grip: Rectangle {
+            x: 0;
+            y: 0;
+            width: 24px;
+            height: 64px;
+            Icon { x: 0; icon: I.grip; side: 18px; tint: hold.has-hover || hold.pressed ? Look.text : Look.subtext; }
+            hold := TouchArea {
+                mouse-cursor: grab;
+                accessible-role: button;
+                accessible-label: "Move this song";
+                accessible-action-increment => { Bridge.move(root.list, row.i, row.i + 1); }
+                accessible-action-decrement => { Bridge.move(root.list, row.i, row.i - 1); }
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { root.held = row.i; root.over = row.i; }
+                    if e.kind == PointerEventKind.up && root.held >= 0 {
+                        if root.over != root.held { Bridge.move(root.list, root.held, root.over); }
+                        root.held = -1;
+                    }
+                    if e.kind == PointerEventKind.cancel { root.held = -1; }
+                }
+                moved => { if self.pressed { root.over = clamp(floor((row.y + self.mouse-y) / root.pitch), 0, root.songs.length - 1); } }
+            }
+        }
+        // Let go of here, it would land at this edge.
+        if root.held >= 0 && root.over == row.i && root.held != row.i: Rectangle {
+            y: root.held < row.i ? 64px : -2px;
+            height: 2px;
+            background: Look.accent;
+        }
+    }
+}
+
+/// A song in a narrow list: its cover, title and artists.
+export component SmallRow inherits Rectangle {
+    in property <Song> song;
+    in property <string> list;
+    in property <int> index;
+    callback clicked();
+    height: 52px;
+    border-radius: Look.corner(10px);
+    background: Look.ink(touch.has-hover ? 0.07 : 0);
+    animate background { duration: Look.quick; }
+    touch := Press { name: root.song.title; clicked => { root.clicked(); } menu(x, y) => { Bridge.song-menu(root.list, root.index, x, y); } }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 12px;
+        Cover { width: 40px; url: root.song.cover; radius: 7px; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            T { text: root.song.title; size: 13; font-weight: 600; }
+            T { text: root.song.line; size: 11; color: Look.ink(0.62); }
+        }
+        if root.song.time != "": T { text: root.song.time; size: 11; color: Look.ink(0.55); overflow: clip; }
+    }
+}
+
+/// A card: the cover, a title of two lines and the line under it, and a badge where services mix.
+export component Card inherits Rectangle {
+    in property <string> url;
+    in property <string> title;
+    in property <string> line;
+    in property <string> provider;
+    in property <bool> badge;
+    in property <bool> song;
+    in property <bool> circle;
+    in property <length> side: 172px;
+    callback clicked();
+    callback menu(length, length);
+    width: root.side;
+    height: root.side + Look.size(66);
+    horizontal-stretch: 0;
+    art := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.side;
+        height: root.side;
+        transform-scale: root.song && touch.has-hover ? 1.035 : 1;
+        animate transform-scale { duration: Look.quick; }
+        Cover { url: root.url; radius: root.song ? 14px : 11px; circle: root.circle; fallback: root.circle ? I.person : I.queue; }
+        if root.song: Rectangle {
+            border-radius: Look.corner(14px);
+            background: black.with-alpha(touch.has-hover ? 0.28 : 0);
+            animate background { duration: Look.quick; }
+            Rectangle {
+                x: parent.width - 48px;
+                y: parent.height - 48px;
+                width: 38px;
+                height: 38px;
+                border-radius: 19px;
+                background: Look.accent;
+                opacity: touch.has-hover ? 1 : 0;
+                animate opacity { duration: Look.quick; }
+                Icon { icon: I.play; side: 24px; tint: Look.on-accent; }
+            }
+        }
+    }
+    if root.badge: Rectangle {
+        x: 8px;
+        y: 8px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: Look.page.with-alpha(0.75);
+        Badge { provider: root.provider; side: 16px; }
+    }
+    VerticalLayout {
+        y: root.side + 9px;
+        height: self.preferred-height;
+        spacing: 2px;
+        Words { text: root.title; size: root.song ? 13 : 14; font-weight: 600; color: Look.text; max-lines: 2; overflow: elide; }
+        if root.line != "": T { text: root.line; size: 12; color: Look.subtext.with-alpha(0.85); }
+    }
+    touch := Press { name: root.title; clicked => { root.clicked(); } menu(x, y) => { root.menu(x, y); } }
+}
+
+export component ListCard inherits Card {
+    in property <List> list;
+    url: root.list.cover;
+    title: root.list.title;
+    line: root.list.line;
+    provider: root.list.provider;
+    circle: root.list.round;
+    clicked => { Bridge.open-list(root.list.key); }
+    menu(x, y) => { Bridge.list-menu(root.list.key, x, y); }
+}
+
+/// A shelf: its heading, and its songs or playlists in a row that scrolls sideways.
+export component ShelfView inherits VerticalLayout {
+    in property <Shelf> shelf;
+    in property <string> list;
+    padding-bottom: 22px;
+    Heading { text: root.shelf.title; line: root.shelf.line; }
+    Sideways {
+        fade: 172px;
+        HorizontalLayout {
+            spacing: 16px;
+            for song[i] in root.shelf.songs: Card {
+                song: true;
+                url: song.cover;
+                title: song.title;
+                line: song.line;
+                provider: song.provider;
+                badge: root.shelf.mixed;
+                clicked => { Bridge.play(root.list, i); }
+                menu(x, y) => { Bridge.song-menu(root.list, i, x, y); }
+            }
+            for list in root.shelf.lists: ListCard { list: list; badge: root.shelf.mixed; }
+        }
+    }
+}

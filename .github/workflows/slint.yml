@@ -1,0 +1,70 @@
+name: slint
+
+# Noctorium Slint, built, tested and packaged on each system it is released for. Its tests draw every page, bar and
+# layout without a screen, on the made-up Noctorium of client/tests; the pictures are kept with the run.
+on:
+  push:
+    branches: [main]
+    paths: ['slint/**', 'client/**', '.github/workflows/slint.yml']
+  pull_request:
+    paths: ['slint/**', 'client/**', '.github/workflows/slint.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: slint
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, platform: windows-x64 }
+          - { os: ubuntu-latest, platform: linux-x64 }
+          - { os: macos-latest, platform: macos-arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Noctorium/Noctorium-Base
+          path: base
+          sparse-checkout: web/fixtures
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: slint
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install websockets==15.0.1
+      - name: Libraries the window is built against
+        if: runner.os == 'Linux'
+        run: |
+          # Ubuntu's package servers sometimes fail to resolve on GitHub's runners for a while: try again rather than fail the build.
+          for try in 1 2 3 4 5 6; do
+            sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libfontconfig1-dev pkg-config && break
+            if [ "$try" = 6 ]; then exit 1; fi
+            echo "apt failed, trying again in a minute ($try of 6)"; sleep 60
+          done
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked -- --nocapture
+        env:
+          NOCTORIUM_FIXTURES: ${{ github.workspace }}/base/web/fixtures
+          NOCTORIUM_PICTURES: ${{ github.workspace }}/pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.platform }}
+          path: pictures/*.png
+      - name: Package
+        run: packaging/package.sh 0.0.0-ci ${{ matrix.platform }}

@@ -1,0 +1,168 @@
+// The theme's colours, the typeface, the text size and the corners, as Noctorium's settings give them.
+
+import { I } from "icons.slint";
+export { I }
+
+export global Look {
+    in property <color> page: #000000;
+    in property <color> panel: #07050a;
+    in property <color> card: #15101c;
+    in property <color> raised: #241f2b;
+    in property <color> line: #302b37;
+    in property <color> text: #f8f4ff;
+    in property <color> subtext: #cfc5da;
+    in property <color> faint: #726c78;
+    in property <color> accent: #b47cff;
+    in property <color> on-accent: #ffffff;
+    in property <color> error: #ff6b6b;
+    in property <bool> light;
+    /// Noctorium's animations switch.
+    in property <bool> moving: true;
+    in property <float> text-scale: 1;
+    in property <float> corner-scale: 1;
+    in property <string> font: "Segoe UI";
+    /// Counts up as anything above changes, for what is drawn in Rust.
+    in property <int> rev;
+    out property <duration> quick: root.moving ? 140ms : 0ms;
+
+    public pure function ink(alpha: float) -> color { return root.text.with-alpha(alpha); }
+    public pure function wash(alpha: float) -> color { return root.accent.mix(root.page, alpha); }
+    public pure function size(points: float) -> length { return points * root.text-scale * 1px; }
+    public pure function corner(radius: length) -> length { return radius * root.corner-scale; }
+}
+
+/// Pictures made in Rust. `rev` makes them be asked for again: a cover once it has come, an icon when the set changes.
+export global Pictures {
+    pure callback icon(which: int, rev: int) -> image;
+    pure callback mark(provider: string) -> image;
+    pure callback mark-colour(provider: string, rev: int) -> color;
+    pure callback name-of(provider: string) -> string;
+    /// A cover `w` by `h` pixels with its corners rounded by `r`; empty until it has come.
+    pure callback cover(url: string, w: int, h: int, r: int, rev: int) -> image;
+    pure callback logo(side: int, r: int) -> image;
+    in property <int> covers;
+    in property <int> icons;
+}
+
+/// Writing on one line, cut with an ellipsis, half a point between the letters as the app sets it.
+export component T inherits Text {
+    in property <float> size: 14;
+    font-size: Look.size(root.size);
+    font-family: Look.font;
+    letter-spacing: 0.4px;
+    color: Look.text;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+/// Writing over as many lines as it needs.
+export component Words inherits Text {
+    in property <float> size: 14;
+    font-size: Look.size(root.size);
+    font-family: Look.font;
+    letter-spacing: 0.4px;
+    color: Look.subtext;
+    wrap: word-wrap;
+}
+
+export component Icon inherits Image {
+    in property <int> icon;
+    in property <length> side: 20px;
+    in property <color> tint: Look.text;
+    width: root.side;
+    height: root.side;
+    source: Pictures.icon(root.icon, Pictures.icons);
+    colorize: root.tint;
+    image-fit: contain;
+    accessible-role: none;
+}
+
+/// Which service something is from: its mark, in the service's colour.
+export component Badge inherits Image {
+    in property <string> provider;
+    in property <length> side: 18px;
+    width: root.side;
+    height: root.side;
+    source: root.provider == "" ? Pictures.logo(round(root.side / 1phx), round(root.side * 11 / 34 / 1phx)) : Pictures.mark(root.provider);
+    colorize: root.provider == "" ? transparent : Pictures.mark-colour(root.provider, Look.rev);
+    image-fit: contain;
+    accessible-role: none;
+}
+
+/// Noctorium's mark.
+export component Logo inherits Image {
+    in property <length> side: 34px;
+    width: root.side;
+    height: root.side;
+    source: Pictures.logo(round(root.side / 1phx), round(root.side * 11 / 34 / 1phx));
+    image-fit: contain;
+    accessible-role: none;
+}
+
+/// A cover filling this, or an icon on a tinted tile where there is none.
+export component Cover inherits Rectangle {
+    in property <string> url;
+    in property <length> radius: 9px;
+    in property <int> fallback: I.note;
+    in property <color> fallback-tint: Look.ink(0.5);
+    /// Round whatever the corners are set to.
+    in property <bool> circle;
+    property <length> corner: root.circle ? min(root.width, root.height) / 2 : min(Look.corner(root.radius), root.height / 2);
+    border-radius: root.corner;
+    property <image> picture: root.url == "" ? @image-url("") : Pictures.cover(root.url, round(root.width / 1phx), round(root.height / 1phx), round(root.corner / 1phx), Pictures.covers);
+    background: root.url == "" ? Look.wash(0.22) : root.picture.width > 0 ? transparent : Look.ink(0.07);
+    if root.url == "": Icon {
+        icon: root.fallback;
+        side: root.height * 0.45;
+        tint: root.fallback-tint;
+    }
+    if root.url != "": Image {
+        width: 100%;
+        height: 100%;
+        source: root.picture;
+        image-fit: fill;
+        accessible-role: none;
+    }
+}
+
+/// Somebody's picture, round: the first letter of their name without one, and a head without either.
+export component Face inherits Rectangle {
+    in property <string> url;
+    in property <string> letter;
+    in property <length> side: 40px;
+    width: root.side;
+    height: root.side;
+    if root.url != "": Cover { url: root.url; circle: true; fallback: I.person; }
+    if root.url == "": Rectangle {
+        border-radius: self.width / 2;
+        background: root.letter != "" ? Look.wash(0.4) : Look.ink(0.1);
+        if root.letter != "": T {
+            text: root.letter;
+            size: root.side / 1px * 0.45;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        if root.letter == "": Icon { icon: I.person; side: root.side * 0.6; tint: Look.subtext; }
+    }
+}
+
+/// Three quarters of a ring going round.
+export component Spinner inherits Rectangle {
+    in property <length> side: 22px;
+    in property <color> tint: Look.accent;
+    width: root.side;
+    height: root.side;
+    accessible-role: progress-indicator;
+    accessible-label: "Working";
+    ring := Path {
+        width: root.side;
+        height: root.side;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: root.tint;
+        stroke-width: root.side / 10;
+        stroke-line-cap: round;
+        commands: "M12 3 A9 9 0 1 1 3 12";
+        transform-rotation: Look.moving ? mod(animation-tick(), 0.9s) / 0.9s * 360deg : 0deg;
+    }
+}

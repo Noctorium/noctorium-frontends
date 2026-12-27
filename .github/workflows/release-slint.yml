@@ -1,0 +1,104 @@
+name: Noctorium Slint
+
+# Noctorium Slint from slint/, for Windows, Linux and both kinds of Mac, as Noctorium downloads it from its
+# Settings › Front end: noctorium-frontend-slint-<platform>.zip, four of them. Called by release.yml.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'The version to call it, with or without the leading v'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Noctorium Slint for ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows-x64, runner: windows-latest }
+          # The oldest Ubuntu there is: a program needs the C library it was built with, or a newer one.
+          - { platform: linux-x64, runner: ubuntu-22.04 }
+          # Both kinds of Mac on Apple silicon: Intel runners are the scarcest, and it cross-builds in a third of the time.
+          - { platform: macos-arm64, runner: macos-15 }
+          - { platform: macos-x64, runner: macos-15 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: slint
+    env:
+      VERSION: ${{ inputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: slint
+          key: ${{ matrix.runner }}
+      - name: Libraries the window is built against
+        if: runner.os == 'Linux'
+        run: |
+          # Ubuntu's package servers sometimes fail to resolve on GitHub's runners for a while: try again rather than fail the build.
+          for try in 1 2 3 4 5 6; do
+            sudo apt-get -o Acquire::Retries=5 update && sudo apt-get -o Acquire::Retries=5 install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libfontconfig1-dev pkg-config && break
+            if [ "$try" = 6 ]; then exit 1; fi
+            echo "apt failed, trying again in a minute ($try of 6)"; sleep 60
+          done
+      - run: bash packaging/package.sh "${VERSION#v}" "$PLATFORM"
+
+      - name: Opened as Noctorium opens it
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/opened"
+          mkdir -p "$dir"
+          zip="dist/noctorium-frontend-slint-$PLATFORM.zip"
+          case "$RUNNER_OS" in
+            Windows) 7z x -o"$dir" "$zip" > /dev/null ;;
+            macOS) ditto -x -k "$zip" "$dir" ;;
+            *) unzip -q "$zip" -d "$dir" ;;
+          esac
+          ls -la "$dir"
+          run=$(sed -E 's/.*"run":"([^"]+)".*/\1/' "$dir/frontend.json")
+          test -e "$dir/$run"
+          case "$PLATFORM" in
+            linux-x64)
+              test -x "$dir/$run"
+              file "$dir/$run" | grep -q 'ELF 64-bit.*x86-64'
+              # What it needs of the C library: nothing newer than Ubuntu 22.04 has.
+              needs=$(objdump -T "$dir/$run" | grep -oE 'GLIBC_2\.[0-9]+' | sort -Vu | tail -1)
+              echo "Needs $needs"
+              test "${needs#GLIBC_2.}" -le 35
+              ldd "$dir/$run" || true ;;
+            macos-*)
+              archs=$(lipo -archs "$dir/$run/Contents/MacOS/noctorium-slint")
+              echo "$archs"
+              case "$PLATFORM" in macos-arm64) want=arm64 ;; *) want=x86_64 ;; esac
+              echo "$archs" | grep -qw "$want"
+              codesign --verify --deep --strict "$dir/$run" ;;
+          esac
+
+      # Started by Noctorium, a console program would bring a black window up beside its own.
+      - name: A window program
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = Get-Item "$env:RUNNER_TEMP/opened/Noctorium Slint.exe"
+          $bytes = [IO.File]::ReadAllBytes($exe.FullName)
+          $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+          # The subsystem, 68 bytes into the optional header: 2 is a window program, 3 a console one.
+          $subsystem = [BitConverter]::ToUInt16($bytes, $pe + 24 + 68)
+          if ($subsystem -ne 2) { throw "not a window program (subsystem $subsystem)" }
+          Write-Host "Version $($exe.VersionInfo.ProductVersion)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-slint-${{ matrix.platform }}
+          path: slint/dist/*.zip
+          if-no-files-found: error

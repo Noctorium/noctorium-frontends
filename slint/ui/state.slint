@@ -1,0 +1,528 @@
+// What the pages show, set from Noctorium's state in Rust, and what is pressed in them, handed back.
+
+export struct Song {
+    key: string,
+    title: string,
+    line: string,
+    /// The artists by name, each opening their page. A third of more has the rest written after it.
+    a0: string,
+    a1: string,
+    a2: string,
+    rest: string,
+    provider: string,
+    cover: string,
+    time: string,
+    liked: bool,
+    /// 0 not here, 1 on its way, 2 kept on this computer.
+    kept: int,
+    progress: float,
+    /// How big a download is, for the page of them.
+    note: string,
+}
+
+/// A playlist, an album or an artist: `key` is `local:<id>` for Noctorium's own.
+export struct List {
+    key: string,
+    title: string,
+    line: string,
+    provider: string,
+    cover: string,
+    round: bool,
+    liked: bool,
+    pinned: bool,
+}
+
+export struct Shelf {
+    id: string,
+    title: string,
+    line: string,
+    provider: string,
+    mixed: bool,
+    songs: [Song],
+    lists: [List],
+}
+
+export struct Choice { name: string, title: string, on: bool, about: string, icon: int }
+
+/// Something drawn in Rust: a path in its colours.
+export struct Shape { path: string, fill: brush, stroke: brush, thick: float }
+
+/// The buttons a bar has.
+export struct Shown {
+    shuffle: bool, repeat: bool, like: bool, lyrics: bool, queue: bool, sleep: bool, volume: bool, speed: bool, devices: bool, stop: bool,
+}
+
+export struct Toast { text: string, bad: bool }
+export struct Line { text: string, start: float, timed: bool }
+export struct Lyric { name: string, provider: string, on: bool }
+export struct Pair { left: string, right: string, heading: bool, lit: bool }
+
+/// Where the window is.
+export global Go {
+    /// The pages, by their place in the client crate's `Page::ALL`.
+    in-out property <int> page: 0;
+    out property <int> home: 0;
+    out property <int> search: 1;
+    out property <int> link: 2;
+    out property <int> library: 3;
+    out property <int> downloads: 4;
+    out property <int> now: 5;
+    out property <int> queue: 6;
+    out property <int> connect: 7;
+    out property <int> settings: 8;
+    out property <int> year: 9;
+    out property <int> account: 10;
+    out property <int> together: 11;
+    in property <bool> connected;
+    /// The panel: 0 up next, 1 the lyrics; out on Now playing, and out beside the other pages.
+    in-out property <int> panel: 0;
+    in-out property <bool> panel-open: true;
+    in-out property <bool> side-open: false;
+    out property <bool> beside: root.page == root.now ? root.panel-open : root.side-open;
+    in property <bool> mini;
+    callback want-mini(on: bool);
+    /// How much of the page's foot a floating bar covers.
+    in property <length> foot;
+    /// Seen by somebody: what moves by itself holds still while the window is minimised.
+    in property <bool> awake: true;
+    /// How far down each page was left.
+    in-out property <length> top-home;
+    in-out property <length> top-search;
+    in-out property <length> top-library;
+    in-out property <length> top-downloads;
+    in-out property <length> top-queue;
+    in-out property <length> top-settings;
+    callback to(page: int);
+    callback back();
+    callback toggle-panel(panel: int);
+}
+
+/// The song playing, or the queue's while nothing does.
+export global Now {
+    in property <bool> has;
+    in property <Song> song;
+    in property <string> album;
+    in property <string> error;
+    in property <bool> playing;
+    in property <bool> paused;
+    in property <bool> busy;
+    /// Milliseconds.
+    in property <float> position;
+    in property <float> duration;
+    /// 0 to 1, where the seek bar is held; below nothing while it is not.
+    in-out property <float> held: -1;
+    out property <float> along: root.held >= 0 ? root.held : root.duration > 0 ? clamp(root.position / root.duration, 0, 1) : 0;
+    out property <float> at: root.held >= 0 ? root.held * root.duration : root.position;
+    in property <bool> remaining;
+    in property <string> seek-style: "MINIMAL";
+    /// 0 to 1, going round, for the styles that move by themselves.
+    in property <float> phase;
+    in property <color> lead: #b47cff;
+    in property <color> deep: #241833;
+    in property <bool> shuffle;
+    in property <bool> repeat;
+    in property <bool> repeat-one;
+    in property <int> queued;
+    in property <int> index: -1;
+    in property <string> sleep-hint: "Sleep timer";
+    in property <bool> sleeping;
+    in property <bool> elsewhere;
+    in property <float> speed: 1;
+    in property <float> volume: 1;
+    in property <bool> muted;
+    in property <int> boost: 100;
+    /// What Now playing's foot says: where it plays, the line sung, or its album.
+    in property <string> foot;
+
+    public pure function clock(ms: float) -> string {
+        return two(floor(ms / 1000));
+    }
+    pure function two(s: int) -> string {
+        return s >= 3600 ? "\{floor(s / 3600)}:\{pad(mod(floor(s / 60), 60))}:\{pad(mod(s, 60))}" : "\{floor(s / 60)}:\{pad(mod(s, 60))}";
+    }
+    pure function pad(n: int) -> string { return n < 10 ? "0\{n}" : "\{n}"; }
+    out property <string> trailing: root.duration <= 0 ? "--:--" : root.remaining ? "-" + clock(max(0, root.duration - root.at)) : clock(root.duration);
+}
+
+export global Player {
+    in property <string> style: "INLINE";
+    in property <bool> top;
+    in property <length> tall: 74px;
+    in property <bool> floats;
+    in property <bool> clock: true;
+    in property <string> time;
+    in property <int> rev;
+    pure callback shown(style: string, narrow: bool, tight: bool, rev: int) -> Shown;
+    /// The seek bar in its style.
+    pure callback seek(style: string, w: float, h: float, along: float, head: bool, hot: bool, phase: float, amplitude: float, key: string, duration: float, rev: int) -> [Shape];
+    callback seek-to(along: float);
+}
+
+/// How the volume is shown.
+export global Volume {
+    in property <string> shape: "CARD";
+    in property <string> style: "THEME";
+    in property <string> opens: "CLICK";
+    in property <bool> percentage: true;
+    in property <bool> mute: true;
+    in property <bool> boost: true;
+    in property <bool> speed;
+    in property <bool> quick;
+    in property <bool> scroll: true;
+    /// The pop-out's colours, in its style.
+    in property <color> page;
+    in property <color> track;
+    in property <color> text;
+    in property <color> subtext;
+    in property <color> accent;
+    in property <color> raised;
+    in property <color> edge;
+    /// What is dragged now, rather than the last answer to it.
+    in-out property <float> held: -1;
+    out property <float> level: root.held >= 0 ? root.held : Now.muted ? 0 : clamp(Now.volume, 0, 1);
+    pure callback face(shape: string, w: float, h: float, level: float, hot: bool, rev: int) -> [Shape];
+    pure callback lit(level: float, rev: int) -> color;
+    pure callback turned(x: float, y: float) -> float;
+    callback set(level: float);
+    callback notch(by: int);
+    callback set-boost(percent: float);
+}
+
+/// A menu, a pop-out, a dialog, a hint and the notices: what lies over the page.
+export struct MenuLine { text: string, on: bool, rule: bool, more: bool }
+
+export global Over {
+    in-out property <bool> menu-open;
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <[MenuLine]> menu;
+    callback pick(index: int);
+    /// "volume" or "speed", over the button that is `anchor-w` wide at this place.
+    in-out property <string> pop;
+    in-out property <length> pop-x;
+    in-out property <length> pop-y;
+    in-out property <length> pop-w;
+    in-out property <length> pop-h;
+    /// It goes when it is no longer pointed at.
+    in-out property <bool> pop-hovers;
+    in-out property <string> hint;
+    in-out property <length> hint-x;
+    in-out property <length> hint-y;
+    in property <[Toast]> toasts;
+    /// "", "name", "sure", "smart" or "keys".
+    in-out property <string> dialog;
+    in property <string> heading;
+    in property <string> detail;
+    in property <string> yes;
+    in-out property <string> text;
+    in property <[Pair]> keys;
+    callback answer(yes: bool);
+    /// Where the pointer is in the window; off it, below nothing.
+    in property <length> mouse-x: -1px;
+    in property <length> mouse-y: -1px;
+}
+
+export struct Rule { before: string, after: string, number: int, numbered: bool, artist: bool, service: string, text: string }
+
+export global Smart {
+    in property <bool> making;
+    in property <[Choice]> ready;
+    in property <bool> all: true;
+    in property <[Rule]> rules;
+    in property <[Choice]> limits;
+    in property <[Choice]> orders;
+    callback start-from(index: int);
+    callback match-all(all: bool);
+    callback number(index: int, value: string);
+    callback written(index: int, value: string);
+    callback service(index: int, x: length, y: length);
+    callback remove(index: int);
+    callback add(x: length, y: length);
+    callback limit(index: int);
+    callback order(index: int);
+}
+
+/// What is pressed, handed to Rust. A list of songs is known by a name of its own: `home:<shelf>`, `queue`...
+export global Bridge {
+    callback send(kind: string);
+    callback send-text(kind: string, field: string, value: string);
+    callback send-number(kind: string, field: string, value: float);
+    callback send-flag(kind: string, field: string, value: bool);
+    callback play(list: string, index: int);
+    callback song(what: string, list: string, index: int);
+    callback song-menu(list: string, index: int, x: length, y: length);
+    callback artist(list: string, index: int, name: string);
+    callback open-list(key: string);
+    callback list-menu(key: string, x: length, y: length);
+    /// A button that opens a menu: "sleep", "devices", "add", "home", "queue", "layout", "open"...
+    callback menu(which: string, x: length, y: length);
+    callback play-open(shuffle: bool);
+    callback move(list: string, from: int, to: int);
+    callback dialog(which: string);
+    callback copy(text: string);
+    callback open-url(url: string);
+    callback link(text: string, action: string);
+    callback typed-link(text: string, action: string);
+    callback key(text: string, control: bool, shift: bool, alt: bool, meta: bool, typing: bool, repeat: bool) -> bool;
+    callback pasted(text: string);
+    callback delete-all();
+    /// Something else is on the screen than was.
+    callback looked();
+}
+
+export global Rail {
+    in property <[Choice]> top;
+    in property <[Choice]> playing;
+    in property <[List]> lists;
+    in property <bool> show-lists: true;
+    in property <bool> loading;
+    in property <bool> settings-here;
+}
+
+export global Home {
+    in property <string> greeting: "Good morning";
+    in property <bool> season;
+    in property <bool> settings-here: true;
+    in property <bool> signed-in;
+    in property <string> face;
+    in property <string> letter;
+    in property <[Choice]> filters;
+    in property <[Choice]> moods;
+    in property <string> mood;
+    in property <string> error;
+    in property <[Shelf]> shelves;
+    in property <bool> loading;
+}
+
+export global Find {
+    in-out property <string> text;
+    in property <string> kind: "MUSIC";
+    in property <[Choice]> kinds;
+    in property <[Choice]> modes;
+    in property <string> hint;
+    in property <bool> loading;
+    in property <bool> asked;
+    in property <string> nothing;
+    in property <string> nothing-line;
+    in property <string> from;
+    in property <[List]> lists;
+    in property <string> lists-title;
+    in property <[Shelf]> songs;
+    /// Counts up for the caret to come here, and says so to a page not yet there.
+    in property <int> caret;
+    in-out property <bool> caret-wanted;
+    /// Cards over the page rather than a shelf of them.
+    in property <bool> grid;
+    /// Why there are no songs.
+    in property <string> none;
+    callback typed(text: string);
+    callback entered(text: string);
+}
+
+export global Lib {
+    in property <[List]> liked;
+    in property <[List]> local;
+    in property <[List]> others;
+    in property <bool> loading;
+    in property <string> error;
+    /// "", "loading", "list", "local" or "artist": what is open.
+    in property <string> open;
+    in property <string> open-key;
+    in property <bool> open-loading;
+    in property <string> kind;
+    in property <string> title;
+    in property <string> line;
+    in property <string> cover;
+    in property <bool> editable;
+    in property <string> about;
+    in property <string> page-line;
+    in property <string> page-url;
+    /// Why there is nothing here: in the Library, and in what is open.
+    in property <string> empty;
+    in property <string> none;
+    in property <[Song]> songs;
+    in property <[Shelf]> rows;
+}
+
+export struct Job { key: string, title: string, line: string, cover: string, progress: float, failed: bool }
+
+export global Kept {
+    in property <string> line;
+    in property <string> message;
+    in property <[Job]> jobs;
+    in property <[Song]> songs;
+    in property <bool> sure;
+    in-out property <string> link;
+    /// What came of the link pasted last.
+    in property <string> link-says;
+    in property <bool> link-bad;
+    in property <bool> link-busy;
+}
+
+export global Line-up {
+    in property <string> line;
+    in property <[Song]> songs;
+    in property <[Song]> next;
+    in property <int> first: 0;
+    in property <[Song]> suggestions;
+    in property <string> from;
+    in property <string> from-short;
+    in property <bool> autoplay;
+    in property <bool> stops;
+}
+
+export global Lyrics {
+    /// 0 being found, 1 here, 2 none.
+    in property <int> found;
+    in property <string> message;
+    in property <[Lyric]> sources;
+    in property <[Line]> lines;
+    in property <bool> synced;
+    in property <int> now: -1;
+    in property <string> by;
+    /// Set while a page shows them, which is what asks for them.
+    in-out property <int> watching;
+    callback look-again();
+}
+
+export struct Device { id: string, name: string, icon: int, on: bool }
+
+export global Link-up {
+    in property <bool> enabled;
+    in property <bool> available: true;
+    in property <string> this-device;
+    in property <string> controlled-by;
+    in property <string> target;
+    in property <bool> busy;
+    in property <[Device]> devices;
+}
+
+export struct Person { name: string, username: string, line: string, face: string, letter: string, follow: string, following: bool, follows-you: bool, host: bool }
+export struct Played { text: string }
+
+export global People {
+    in property <bool> signed-in;
+    in property <string> name;
+    in property <string> username;
+    in property <string> line;
+    in property <string> face;
+    in property <string> letter;
+    in property <string> profile-error;
+    in property <bool> private;
+    in-out property <string> text;
+    in property <bool> searching;
+    in property <[Choice]> lists;
+    in property <string> error;
+    in property <bool> loading;
+    in property <string> nobody;
+    in property <[Person]> found;
+    in property <bool> opened;
+    in property <Person> open;
+    /// What somebody opened lets be seen: "", or why nothing is.
+    in property <string> closed;
+    in property <bool> plays-now;
+    in property <string> now-title;
+    in property <string> now-line;
+    in property <string> now-cover;
+    in property <[Played]> played;
+    callback typed(text: string);
+    callback play-here();
+    callback profile(action: string, value: string);
+}
+
+export global Room {
+    in property <string> says;
+    in property <string> message;
+    in property <bool> busy;
+    in property <string> code;
+    in property <string> link;
+    in property <bool> host;
+    in property <bool> everyone;
+    in property <bool> party;
+    in property <string> party-link;
+    in property <string> party-line;
+    in property <image> qr;
+    in property <[Person]> members;
+}
+
+export struct Leaf { big: string, about: string, list: [string] }
+
+export global Year {
+    /// 0 being asked for, 1 here, 2 too little to tell.
+    in property <int> found;
+    in property <[Leaf]> pages;
+    in-out property <int> at;
+    callback ask();
+    callback ask-again();
+}
+
+/// One setting. `kind`: "switch", "choices", "slider", "clock", or one with a shape of its own.
+export struct Setting {
+    title: string,
+    about: string,
+    command: string,
+    kind: string,
+    on: bool,
+    value: float,
+    least: float,
+    most: float,
+    step: float,
+    unit: string,
+    choices: [Choice],
+}
+
+export struct Theme { name: string, title: string, page: color, card: color, accent: color, text: color, on: bool }
+export struct Swatch { part: string, title: string, colour: color, hex: string }
+
+export global Set {
+    in-out property <string> words;
+    in property <[Choice]> groups;
+    in property <[Setting]> settings;
+    in property <[Theme]> themes;
+    in property <[Swatch]> colours;
+    in property <[Choice]> saved;
+    in property <[Choice]> looks;
+    in property <bool> undo;
+    in property <[Choice]> bars;
+    in property <[Choice]> buttons;
+    in property <[Choice]> layouts;
+    in property <[Choice]> hybrid;
+    in property <[Pair]> accounts;
+    in property <string> version;
+    callback searched(words: string);
+    callback group(index: int);
+    callback switch(title: string, on: bool);
+    callback choose(title: string, index: int);
+    callback slide(title: string, value: float);
+    callback clock(title: string, text: string);
+    callback colour(part: string, hex: string);
+    callback use-look(index: int);
+    callback look-menu(index: int, x: length, y: length);
+    callback button(index: int);
+    callback service(index: int);
+    /// Changes with the group and the words, for the page to go back to its top.
+    in property <string> shown;
+    pure callback hex(colour: color) -> string;
+    pure callback clock-text(minute: float) -> string;
+}
+
+export struct Flow { cover: string, title: string, index: int }
+
+/// Now playing: its layout and what is drawn in Rust for it.
+export global Stage {
+    in property <string> layout: "SIDE_BY_SIDE";
+    in-out property <bool> sound-shown;
+    /// The visualiser, drawn at the size it says it has.
+    in-out property <float> sound-w;
+    in-out property <float> sound-h;
+    in property <[Shape]> sound;
+    in property <[Flow]> flow;
+    /// A cover turned about its middle, with its reflection: `off` in twentieths of a place from the middle one.
+    pure callback leaning(url: string, side: int, off: int, covers: int, rev: int) -> image;
+    /// The largest the title goes in the room there is.
+    pure callback poster(title: string, w: float, h: float, scale: float) -> float;
+    pure callback poster-lines(title: string, w: float, size: float) -> [string];
+    /// The turntable's arm, in degrees.
+    pure callback arm(along: float, loaded: bool) -> float;
+}
+

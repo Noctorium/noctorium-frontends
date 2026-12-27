@@ -1,6 +1,6 @@
 name: Release
 
-# A tag v<version> builds every front-end Noctorium downloads, fourteen zips, and publishes them with SHA256SUMS.txt and a file
+# A tag v<version> builds every front-end Noctorium downloads, eighteen zips, and publishes them with SHA256SUMS.txt and a file
 # named wire-<number>, from WIRE: the number of the wire they speak (see WIRE.md in Noctorium-Base). Noctorium takes
 # the newest release with its own number. The versions are this repository's own, not Noctorium's.
 #
@@ -24,9 +24,16 @@ jobs:
     uses: ./.github/workflows/release-rust.yml
     with:
       version: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0' }}
+
+  slint:
+    name: Noctorium Slint
+    uses: ./.github/workflows/release-slint.yml
+    with:
+      version: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0' }}
+
   release:
     name: Publish the release
-    needs: [others, rust]
+    needs: [others, rust, slint]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -49,11 +56,12 @@ jobs:
           # By name, since Noctorium downloads them by name.
           for name in electron-windows-x64 electron-linux-x64 electron-macos-arm64 electron-macos-x64 \
               tauri-windows-x64 tauri-linux-x64 tauri-macos-arm64 tauri-macos-x64 gtk-linux-x64 winui-windows-x64 \
-              rust-windows-x64 rust-linux-x64 rust-macos-arm64 rust-macos-x64; do
+              rust-windows-x64 rust-linux-x64 rust-macos-arm64 rust-macos-x64 \
+              slint-windows-x64 slint-linux-x64 slint-macos-arm64 slint-macos-x64; do
             test -f "noctorium-frontend-$name.zip" || { echo "::error::No noctorium-frontend-$name.zip."; exit 1; }
           done
           count=$(ls | wc -l)
-          if [ "$count" -ne 14 ]; then echo "::error::Expected 14 zips, and there are $count files."; exit 1; fi
+          if [ "$count" -ne 18 ]; then echo "::error::Expected 18 zips, and there are $count files."; exit 1; fi
           sha256sum noctorium-frontend-*.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
           # Noctorium takes the newest release with a file named for its own wire number, and passes over the others.

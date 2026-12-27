@@ -1,0 +1,170 @@
+// Settings, inside this window: every one the wire carries that is safe to change from here, in groups and searchable.
+// Signing in stays in Noctorium's own window, so no password or cookie passes through here.
+
+import { Look, T, Words, I } from "look.slint";
+import { Bridge, Go, Player, Set, Setting, Theme, Swatch } from "state.slint";
+import { Press, Chips, Chip, Pill, Primary, Switch, Slider, Field, Written, Title, Scroll } from "widgets.slint";
+
+/// One of the themes: its page, card and accent, and its name.
+component ThemeCard inherits Rectangle {
+    in property <Theme> theme;
+    width: 112px;
+    height: 72px;
+    border-radius: 12px;
+    border-width: root.theme.on ? 2px : 1px;
+    border-color: root.theme.on ? Look.accent : Look.line;
+    background: root.theme.page;
+    Rectangle { x: 13px; y: 13px; width: 18px; height: 18px; border-radius: 9px; background: root.theme.accent; }
+    Rectangle { x: 40px; y: 16px; width: 56px; height: 12px; border-radius: 4px; background: root.theme.card; }
+    T { x: 12px; y: 46px; width: parent.width - 20px; text: root.theme.title; size: 12; color: root.theme.text; }
+    Press { name: root.theme.title; clicked => { Bridge.send-text("theme", "name", root.theme.name); } }
+}
+
+/// The colours of a theme of one's own: one is picked, and moved by its hue, strength and brightness or written out.
+component Colours inherits VerticalLayout {
+    property <int> at: -1;
+    property <color> now: root.at >= 0 ? Set.colours[root.at].colour : black;
+    property <float> hue: root.now.to-hsv().hue;
+    property <float> strength: root.now.to-hsv().saturation;
+    property <float> bright: root.now.to-hsv().value;
+    spacing: 10px;
+    FlexboxLayout {
+        flex-wrap: wrap;
+        spacing: 12px;
+        for one[i] in Set.colours: HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                width: 40px;
+                height: 26px;
+                border-radius: 7px;
+                background: one.colour;
+                border-width: root.at == i ? 2px : 1px;
+                border-color: root.at == i ? Look.text : Look.line;
+                Press { name: one.title; clicked => { root.at = root.at == i ? -1 : i; } }
+            }
+            T { text: one.title; size: 12; color: Look.subtext; overflow: clip; }
+        }
+    }
+    if root.at >= 0: HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            max-width: 420px;
+            h := Slider { name: "Hue"; least: 0; most: 360; step: 1; value: root.hue; chosen(v) => { Set.colour(Set.colours[root.at].part, Set.hex(hsv(v, max(0.05, root.strength), max(0.05, root.bright)))); } }
+            s := Slider { name: "Strength"; least: 0; most: 1; step: 0.01; value: root.strength; chosen(v) => { Set.colour(Set.colours[root.at].part, Set.hex(hsv(root.hue, v, root.bright))); } }
+            b := Slider { name: "Brightness"; least: 0; most: 1; step: 0.01; value: root.bright; chosen(v) => { Set.colour(Set.colours[root.at].part, Set.hex(hsv(root.hue, root.strength, v))); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 56px; height: 56px; border-radius: Look.corner(10px); background: hsv(h.shown, s.shown, b.shown); border-width: 1px; border-color: Look.line; }
+        }
+        VerticalLayout { alignment: center; Written { wide: 110px; now: Set.colours[root.at].hex; hint: "#b47cff"; button: "Use"; given(v) => { Set.colour(Set.colours[root.at].part, v); } } }
+    }
+}
+
+component Row inherits VerticalLayout {
+    in property <Setting> setting;
+    property <bool> beside: root.setting.kind == "switch" || root.setting.kind == "slider" || root.setting.kind == "clock";
+    padding-bottom: 10px;
+    HorizontalLayout {
+        alignment: start;
+        Rectangle {
+            width: min(820px, root.width);
+            background: Look.card;
+            border-radius: Look.corner(14px);
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 16px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 3px;
+                        T { text: root.setting.title; size: 14; font-weight: 600; }
+                        if root.setting.about != "": Words { text: root.setting.about; size: 12; }
+                    }
+                    if root.setting.kind == "switch": VerticalLayout { alignment: center; Switch { name: root.setting.title; on: root.setting.on; toggled => { Set.switch(root.setting.title, !root.setting.on); } } }
+                    if root.setting.kind == "slider": VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            along := Slider {
+                                width: 170px;
+                                name: root.setting.title;
+                                least: root.setting.least;
+                                most: root.setting.most;
+                                step: root.setting.step;
+                                value: root.setting.value;
+                                chosen(v) => { Set.slide(root.setting.title, v); }
+                            }
+                            T { width: 52px; text: "\{root.setting.step >= 1 ? round(along.shown) : round(along.shown * 100) / 100}\{root.setting.unit}"; size: 12; color: Look.subtext; overflow: clip; }
+                        }
+                    }
+                    if root.setting.kind == "clock": VerticalLayout { alignment: center; Written { wide: 74px; now: Set.clock-text(root.setting.value); name: root.setting.title; hint: "07:30"; button: "Set"; given(v) => { Set.clock(root.setting.title, v); } } }
+                }
+                if root.setting.kind == "choices": Chips { choices: root.setting.choices; picked(i) => { Set.choose(root.setting.title, i); } }
+                if root.setting.kind == "themes": FlexboxLayout { flex-wrap: wrap; spacing: 10px; for theme in Set.themes: ThemeCard { theme: theme; } }
+                if root.setting.kind == "colours": Colours { }
+                if root.setting.kind == "saved": VerticalLayout {
+                    spacing: 8px;
+                    for theme in Set.saved: HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Chip { text: theme.title; clicked => { Bridge.send-text("themeUse", "name", theme.name); } }
+                        Pill { text: "Copy code"; clicked => { Bridge.copy(theme.about); } }
+                        Pill { text: "Forget"; clicked => { Bridge.send-text("themeForget", "name", theme.name); } }
+                    }
+                    Written { name: "Keep this theme as"; hint: "Keep this theme as…"; button: "Keep"; given(v) => { Bridge.send-text("themeKeep", "name", v); } }
+                    Written { name: "Theme code"; hint: "A code somebody sent you"; button: "Use it"; given(v) => { Bridge.send-text("themeCode", "code", v); } }
+                }
+                if root.setting.kind == "looks": VerticalLayout {
+                    spacing: 8px;
+                    Chips { choices: Set.looks; picked(i) => { Set.use-look(i); } menu(i, x, y) => { Set.look-menu(i, x, y); } }
+                    if Set.undo: HorizontalLayout { alignment: start; Pill { text: "As it was"; clicked => { Bridge.send("lookUndo"); } } }
+                    Written { name: "Keep this look as"; hint: "Keep this look as…"; button: "Keep"; given(v) => { Bridge.send-text("lookKeep", "name", v); } }
+                }
+                if root.setting.kind == "bars": Chips { choices: Set.bars; picked(i) => { Bridge.send-text("playerBar", "name", Set.bars[i].name); } }
+                if root.setting.kind == "layouts": Chips { choices: Set.layouts; picked(i) => { Bridge.send-text("nowPlayingLayout", "name", Set.layouts[i].name); } }
+                if root.setting.kind == "buttons": Chips { choices: Set.buttons; picked(i) => { Set.button(i); } }
+                if root.setting.kind == "hybrid": Chips { choices: Set.hybrid; picked(i) => { Set.service(i); } }
+                if root.setting.kind == "cache": HorizontalLayout { alignment: start; Pill { text: "Empty it"; clicked => { Bridge.send("songCacheClear"); } } }
+                if root.setting.kind == "accounts": VerticalLayout {
+                    spacing: 8px;
+                    for one in Set.accounts: HorizontalLayout {
+                        T { width: 150px; text: one.left; }
+                        T { horizontal-stretch: 1; text: one.right; color: one.lit ? Look.accent : Look.subtext; }
+                    }
+                    Words { text: "Signing in happens in Noctorium's own window, so your passwords never pass through this one."; size: 12; }
+                    HorizontalLayout { alignment: start; Primary { text: "Sign in or out in Noctorium"; clicked => { Bridge.send-text("showWindow", "page", "settings"); } } }
+                }
+                if root.setting.kind == "version": VerticalLayout {
+                    spacing: 8px;
+                    Words { text: Set.version; }
+                    HorizontalLayout { alignment: start; Pill { text: "Check for updates"; clicked => { Bridge.send("checkUpdates"); } } }
+                }
+            }
+        }
+    }
+}
+
+export component SettingsPage inherits Scroll {
+    at <=> Go.top-settings;
+    property <string> shown: Set.shown;
+    changed shown => { self.to(0px); }
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 32px;
+        padding-top: 28px + (Player.floats && Player.top ? Player.tall : 0px);
+        padding-bottom: 36px + Go.foot;
+        Title { text: "Settings"; }
+        Rectangle { height: 14px; }
+        HorizontalLayout { alignment: start; Field { width: 420px; text <=> Set.words; hint: "Search the settings"; typed(v) => { Set.searched(v); } } }
+        Rectangle { height: 12px; }
+        Chips { choices: Set.groups; picked(i) => { Set.group(i); } }
+        Rectangle { height: 18px; }
+        for setting in Set.settings: Row { setting: setting; }
+        if Set.settings.length == 0: Words { text: "No setting here is called “\{Set.words}”. Noctorium's own Settings may have it."; }
+        HorizontalLayout { padding-top: 8px; alignment: start; Pill { text: "Open Noctorium's own Settings"; clicked => { Bridge.send-text("showWindow", "page", "settings"); } } }
+    }
+}

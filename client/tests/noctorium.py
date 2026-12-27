@@ -21,6 +21,8 @@ import websockets.legacy.server as server
 
 # How many songs an open playlist has, to see how long lists are drawn; none is open otherwise.
 LONG = int(os.environ.get("NOCTORIUM_LONG", "0"))
+# Where the covers are said to be: a service's own address, or a path for a front-end that would fetch those itself.
+COVERS = os.environ.get("NOCTORIUM_COVERS", "https://covers.test/")
 SONGS = [
     ("Paper Lanterns", "Harbour Lights"), ("Slow Orbit", "Mira Vale"), ("Glass Weather", "North Window"),
     ("A Longer Name Than Most Songs Have, Which Runs Over", "The Quiet Division"), ("Low Tide", "Harbour Lights"),
@@ -38,14 +40,14 @@ def song(i):
     return {
         "key": f"YOUTUBE_MUSIC:s{i}", "provider": "YOUTUBE_MUSIC", "id": f"s{i}", "title": title, "artistLine": artist,
         "artists": [{"id": artist, "name": artist, "provider": "YOUTUBE_MUSIC"}], "durationMs": 180_000 + i * 7_000,
-        "artworkUrl": f"https://covers.test/{i}.png", "sourceUrl": f"https://music.youtube.com/watch?v=s{i}",
+        "artworkUrl": f"{COVERS}{i}.png", "sourceUrl": f"https://music.youtube.com/watch?v=s{i}",
     }
 
 
 def playlist(i, title):
     return {
         "key": f"YOUTUBE_MUSIC:p{i}", "id": f"p{i}", "title": title, "provider": "YOUTUBE_MUSIC", "ownerName": "You",
-        "trackCount": 12, "editable": True, "liked": i == 0, "artworkUrl": f"https://covers.test/{i + 20}.png",
+        "trackCount": 12, "editable": True, "liked": i == 0, "artworkUrl": f"{COVERS}{i + 20}.png",
     }
 
 
@@ -64,9 +66,9 @@ def parts(fixtures):
     state["library"]["local"].append({"id": "smart", "title": "On repeat", "tracks": [], "smart": {"rules": [{"kind": "PLAYED_AT_LEAST", "number": 3}]}})
     if LONG:
         state["library"]["openLocal"] = {"id": "long", "title": "A long one", "tracks": [song(i) for i in range(LONG)]}
-    state["account"].update(signedIn=True, name="Robin Vale", username="robin", avatar="https://covers.test/40.png", streams=4210, hours=231.4, friends=2, followers=3, following=2)
+    state["account"].update(signedIn=True, name="Robin Vale", username="robin", avatar=f"{COVERS}40.png", streams=4210, hours=231.4, friends=2, followers=3, following=2)
     people = [
-        {"username": f"listener{i}", "name": name, "avatar": f"https://covers.test/{50 + i}.png" if i else None, "following": i < 2, "followsYou": i != 1, "friends": i == 0,
+        {"username": f"listener{i}", "name": name, "avatar": f"{COVERS}{50 + i}.png" if i else None, "following": i < 2, "followsYou": i != 1, "friends": i == 0,
          "line": f"@listener{i} · {line}", "followLabel": label, "about": "Mostly late at night."}
         for i, (name, line, label) in enumerate([("Sam Hollow", "Friends", "Following"), ("Kit Marlow", "You follow them", "Following"), ("Ash Penn", "Follows you", "Follow back")])
     ]
@@ -75,7 +77,7 @@ def parts(fixtures):
     state["people"].update(found=people[1:], opened=opened, nobody="")
     state["together"].update(
         code="NIGHT-42", link="https://noctorium.xyz/listen/NIGHT-42", isHost=True, everyone=True, party=True, partyLink="https://noctorium.xyz/party/NIGHT-42",
-        members=[{"id": 1, "name": "Robin Vale", "host": True, "avatar": "https://covers.test/40.png"}, {"id": 2, "name": "Sam Hollow", "host": False}],
+        members=[{"id": 1, "name": "Robin Vale", "host": True, "avatar": f"{COVERS}40.png"}, {"id": 2, "name": "Sam Hollow", "host": False}],
     )
     state["lyrics"] = {
         "trackKey": songs[1]["key"], "loading": False, "selected": "LRCLIB",

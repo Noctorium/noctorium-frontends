@@ -1,0 +1,530 @@
+// Now playing, in each of the desktop app's layouts: the song large, and beside it what plays next or the lyrics.
+
+import { Look, Pictures, T, Words, Icon, Badge, Cover, Spinner, I } from "look.slint";
+import { Bridge, Go, Now, Stage, Line-up, Flow } from "state.slint";
+import { Drawing, Press, IconButton, LikeButton, DownloadButton, Artists, Scroll, Empty } from "widgets.slint";
+import { SeekBar, SleepButton, DevicesButton } from "bars.slint";
+import { Panel, LyricsView } from "panel.slint";
+
+// ------------------------------------------------------------------------------------------------------ the pieces
+
+/// The visualiser: being on the page is what asks Noctorium for the sound.
+component Visualiser inherits Rectangle {
+    clip: true;
+    function tell() { Stage.sound-w = self.width / 1px; Stage.sound-h = self.height / 1px; }
+    init => { self.tell(); }
+    changed width => { self.tell(); }
+    changed height => { self.tell(); }
+    accessible-role: image;
+    accessible-label: "Visualiser";
+    Drawing { width: 100%; height: 100%; shapes: Stage.sound; }
+}
+
+/// The song's cover square, or the visualiser in its place.
+component Picture inherits Rectangle {
+    in property <length> side;
+    width: root.side;
+    height: root.side;
+    if !Stage.sound-shown: Rectangle {
+        border-radius: min(Look.corner(20px), root.side / 2);
+        background: Look.page;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 34px;
+        drop-shadow-color: #0000005a;
+    }
+    if !Stage.sound-shown: Cover { url: Now.song.cover; radius: 20px; }
+    if Stage.sound-shown: Rectangle {
+        border-radius: min(Look.corner(20px), root.side / 2);
+        background: Look.ink(0.055);
+        Visualiser { width: parent.width * 0.88; height: parent.height * 0.88; }
+    }
+}
+
+component NowArtists inherits HorizontalLayout {
+    in property <float> size: 14;
+    in property <bool> centred;
+    alignment: root.centred ? center : start;
+    spacing: 8px;
+    Artists { song: Now.song; list: "now"; index: 0; size: root.size; ink: Look.ink(0.66); }
+    VerticalLayout { alignment: center; Badge { provider: Now.song.provider; side: min(root.size * 1.1px, 20px); } }
+}
+
+/// The title and the artists under it, each name opening their page.
+component SongHeading inherits VerticalLayout {
+    in property <float> title: 26;
+    in property <float> artist: 14;
+    in property <int> rows: 1;
+    in property <bool> centred;
+    spacing: root.artist * 0.3px;
+    Words {
+        text: Now.song.title;
+        size: root.title;
+        font-weight: 700;
+        color: Look.text;
+        max-lines: root.rows;
+        overflow: elide;
+        horizontal-alignment: root.centred ? center : left;
+    }
+    NowArtists { size: root.artist; centred: root.centred; }
+}
+
+component Bare inherits Rectangle {
+    in property <int> icon;
+    in property <length> inner: 28px;
+    in property <string> hint;
+    callback clicked();
+    horizontal-stretch: 0;
+    border-radius: self.width / 2;
+    background: Look.ink(touch.has-hover ? 0.1 : 0);
+    animate background { duration: Look.quick; }
+    Icon { icon: root.icon; side: root.inner; }
+    touch := Press { name: root.hint; hint: root.hint; mouse-cursor: default; clicked => { root.clicked(); } }
+}
+
+/// Previous, play and next, bare and large.
+component Transport inherits HorizontalLayout {
+    alignment: center;
+    height: 56px;
+    VerticalLayout { alignment: center; Bare { width: 44px; height: 44px; icon: I.previous; hint: "Previous track"; clicked => { Bridge.send("previous"); } } }
+    if Now.busy: Rectangle { width: 56px; Spinner { side: 28px; tint: Look.text; } }
+    if !Now.busy: Bare { width: 56px; height: 56px; inner: 42px; icon: Now.playing ? I.pause : I.play; hint: Now.playing ? "Pause" : "Play"; clicked => { Bridge.send("toggle"); } }
+    VerticalLayout { alignment: center; Bare { width: 44px; height: 44px; icon: I.next; hint: "Next track"; clicked => { Bridge.send("next"); } } }
+}
+
+/// The transport with the seek bar after it, on one row.
+component Controls inherits HorizontalLayout {
+    height: 56px;
+    spacing: 16px;
+    Transport { }
+    VerticalLayout { alignment: center; horizontal-stretch: 1; SeekBar { } }
+}
+
+/// The song's actions, the line sung or its album, and where it plays.
+component Footer inherits HorizontalLayout {
+    height: 34px;
+    LikeButton { song: Now.song; list: "now"; index: 0; }
+    DownloadButton { song: Now.song; list: "now"; index: 0; }
+    IconButton { icon: I.link; hint: "Copy link"; clicked => { Bridge.song("copyLink", "now", 0); } }
+    IconButton { icon: I.insights; active: Stage.sound-shown; hint: "Visualiser"; clicked => { Stage.sound-shown = !Stage.sound-shown; } }
+    T { horizontal-stretch: 1; min-width: 0; text: Now.foot; size: 12; color: Look.ink(0.6); horizontal-alignment: center; }
+    SleepButton { }
+    DevicesButton { }
+    IconButton { icon: I.panel; active: Go.panel-open; hint: "Up next and lyrics"; clicked => { Go.panel-open = !Go.panel-open; } }
+    IconButton { icon: I.tune; hint: "Layout"; clicked => { Bridge.menu("layout", self.absolute-position.x, self.absolute-position.y); } }
+}
+
+component Side inherits Rectangle {
+    background: Look.ink(0.055);
+    border-width: 1px;
+    border-color: Look.ink(0.08);
+    border-radius: Look.corner(22px);
+    VerticalLayout { padding: 16px; Panel { } }
+}
+
+/// Where the song and the panel go: side by side, or one over the other in a narrow window with the room for both.
+component Beside inherits Rectangle {
+    in property <bool> left;
+    property <bool> wide: root.width >= 840px;
+    property <length> inner-w: root.width - 40px;
+    property <length> inner-h: root.height - 40px;
+    property <bool> below: Go.panel-open && !root.wide && root.inner-h >= 560px;
+    property <bool> beside: Go.panel-open && root.wide;
+    property <length> side: min(430px, root.inner-w * 0.45);
+    out property <length> hero-w: root.beside ? root.inner-w - root.side - 20px : root.inner-w;
+    out property <length> hero-h: root.below ? root.inner-h * 0.56 - 14px : root.inner-h;
+    Rectangle {
+        x: root.beside && root.left ? 40px + root.side : 20px;
+        y: 20px;
+        width: root.hero-w;
+        height: root.hero-h;
+        @children
+    }
+    if root.beside: Side { x: root.left ? 20px : root.width - 20px - root.side; y: 20px; width: root.side; height: root.inner-h; }
+    if root.below: Side { x: 20px; y: 20px + root.hero-h + 14px; width: root.inner-w; height: root.inner-h - root.hero-h - 14px; }
+}
+
+/// A cover over all of this, cut to it.
+component FillCover inherits Rectangle {
+    background: Look.wash(0.2);
+    clip: true;
+    // In steps, so that dragging the window's edge does not make a cover for every size on the way.
+    property <int> px: min(1536, ceil(max(root.width, root.height) / 1phx / 256) * 256);
+    if Now.song.cover != "": Image {
+        width: 100%;
+        height: 100%;
+        source: Pictures.cover(Now.song.cover, root.px, root.px, 0, Pictures.covers);
+        image-fit: cover;
+    }
+}
+
+// ----------------------------------------------------------------------------------------------------- the layouts
+
+/// The song's name, the controls and the cover down the middle.
+component Standard inherits Rectangle {
+    property <length> side: clamp(min(root.height - 188px, root.width * 0.82), 80px, 430px);
+    VerticalLayout {
+        width: min(root.width, 620px);
+        alignment: center;
+        SongHeading { centred: true; }
+        Rectangle { height: 8px; }
+        Controls { }
+        Rectangle { height: 14px; }
+        HorizontalLayout { alignment: center; Picture { side: root.side; } }
+        Rectangle { height: 12px; }
+        Footer { }
+    }
+}
+
+/// The cover, the song and the controls stacked down the middle.
+component Focus inherits Rectangle {
+    in property <length> most: 460px;
+    property <length> side: clamp(min(root.height - 218px, root.width), 80px, root.most);
+    VerticalLayout {
+        width: min(root.width, 560px);
+        alignment: center;
+        HorizontalLayout { alignment: center; Picture { side: root.side; } }
+        Rectangle { height: 20px; }
+        SongHeading { title: 28; artist: 15; centred: true; }
+        Rectangle { height: 8px; }
+        SeekBar { }
+        Transport { }
+        Footer { }
+    }
+}
+
+/// A large cover with the song and its controls beside it, and nothing else.
+component CentreStage inherits Rectangle {
+    property <bool> wide: root.width >= 840px;
+    property <length> side: min(root.height - 72px, (root.width - 72px) * 0.5, 560px);
+    if !root.wide: Focus { x: 28px; y: 20px; width: parent.width - 56px; height: parent.height - 40px; most: 560px; }
+    if root.wide: HorizontalLayout {
+        width: root.side + 48px + min(root.width - 72px - root.side - 48px, 560px);
+        height: root.side;
+        spacing: 48px;
+        Picture { side: root.side; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            SongHeading { title: 32; artist: 16; rows: 2; }
+            Rectangle { height: 14px; }
+            Controls { }
+            Rectangle { height: 6px; }
+            Footer { }
+        }
+    }
+}
+
+/// The song in one band across the top, the panel the full width beneath.
+component Banner inherits Rectangle {
+    property <length> side: min(176px, root.height * 0.4, root.width * 0.36);
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: root.side;
+        spacing: 24px;
+        Picture { side: root.side; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            SongHeading { }
+            Rectangle { height: 6px; }
+            Controls { }
+            Footer { }
+        }
+    }
+    if Go.panel-open && root.height - root.side - 18px > 140px: Side { x: 0; y: root.side + 18px; width: parent.width; height: parent.height - self.y; }
+}
+
+/// The lyrics large across most of the screen, the cover and the controls in a column beside them.
+component SingAlong inherits Rectangle {
+    property <length> column: min(380px, root.width * 0.4);
+    if root.width < 800px: Standard { }
+    if root.width >= 800px: Focus { x: 0; width: root.column; most: 330px; }
+    if root.width >= 800px: LyricsView { x: root.column + 36px; width: parent.width - self.x; height: parent.height; size: 30; }
+}
+
+/// The cover fills the screen, the song and the controls over its foot.
+component Immersive inherits Rectangle {
+    property <length> across: root.width >= 900px ? 44px : 24px;
+    property <float> title: clamp(root.width / 21px, 30, 76);
+    FillCover { }
+    if Stage.sound-shown: Visualiser { y: parent.height * 0.35; width: 100%; height: parent.height * 0.65; }
+    Rectangle { background: @linear-gradient(180deg, Look.page.with-alpha(0.22) 0%, Look.page.with-alpha(0) 12%, Look.page.with-alpha(0) 55%, Look.page.with-alpha(0.74) 78%, Look.page.with-alpha(0.95) 100%); }
+    VerticalLayout {
+        x: root.across;
+        width: min(root.width - root.across * 2, 900px);
+        padding-bottom: root.width >= 900px ? 30px : 16px;
+        alignment: end;
+        SongHeading { title: root.title; artist: clamp(root.title * 0.36, 15, 27); rows: 2; }
+        Rectangle { height: 16px; }
+        Controls { }
+        Rectangle { height: 4px; }
+        Footer { }
+    }
+}
+
+/// The cover fills the left half, the song and the panel share the right.
+component Split inherits Rectangle {
+    property <bool> wide: root.width >= 840px;
+    property <length> right: min(max(root.width / 2, 486px), root.width * 0.62);
+    art := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.wide ? root.width - root.right : root.width;
+        height: root.wide ? root.height : root.height * 0.34;
+        if !Stage.sound-shown: FillCover { }
+        if Stage.sound-shown: Visualiser { width: parent.width - 40px; height: parent.height - 40px; }
+    }
+    rest := Rectangle {
+        x: root.wide ? art.width : 0px;
+        y: root.wide ? 0px : art.height;
+        width: root.width - self.x;
+        height: root.height - self.y;
+        property <bool> shows: Go.panel-open && self.height - 44px > 380px;
+        VerticalLayout {
+            padding-left: 28px;
+            padding-right: 28px;
+            padding-top: 22px;
+            padding-bottom: 22px;
+            alignment: rest.shows ? stretch : center;
+            SongHeading { title: 28; artist: 15; rows: 2; vertical-stretch: 0; }
+            Rectangle { height: 8px; }
+            Controls { }
+            Footer { }
+            if rest.shows: Rectangle { height: 12px; }
+            if rest.shows: Side { vertical-stretch: 1; }
+        }
+    }
+}
+
+/// The queue as a row of covers turned towards the one playing; a click on another plays it.
+component CoverFlow inherits Rectangle {
+    property <length> side: clamp(min((root.height - 228px) / 1.42, root.width * 0.34), 80px, 470px);
+    property <length> top: max(8px, (root.height - 188px - root.side * 1.42 - 20px) / 2) + root.side * 0.06;
+    property <float> position: Now.index;
+    animate position { duration: Look.moving ? 520ms : 0ms; easing: ease-out; }
+    for one in Stage.flow: Rectangle {
+        property <float> off: one.index - root.position;
+        property <float> away: abs(self.off);
+        x: root.width / 2 - self.width / 2 + (self.off < 0 ? -1 : 1) * (min(self.away, 1) * 0.64 + max(self.away - 1, 0) * 0.25) * root.side;
+        y: root.top - root.side * 0.01;
+        width: root.side;
+        height: root.side * 1.34;
+        opacity: clamp(5 - self.away, 0, 1);
+        Image {
+            width: 100%;
+            height: 100%;
+            source: Stage.leaning(one.cover, round(root.side / 1phx), round(parent.off * 20), Pictures.covers, Look.rev);
+            image-fit: fill;
+        }
+        Press {
+            property <length> wide: parent.away < 0.5 ? root.side : root.side * 0.42;
+            x: (parent.width - self.wide) / 2;
+            width: self.wide;
+            height: root.side;
+            name: one.title;
+            clicked => { if one.index != Now.index { Bridge.send-number("jump", "index", one.index); } }
+        }
+    }
+    VerticalLayout {
+        y: root.top + root.side * 1.36;
+        width: min(root.width, 640px) - 56px;
+        height: self.preferred-height;
+        SongHeading { title: 24; centred: true; }
+        Rectangle { height: 8px; }
+        SeekBar { }
+        Transport { }
+        Footer { }
+    }
+}
+
+/// The record on a turntable, turning at 33⅓ while the music plays, its arm crossing it as the song goes.
+component Turntable inherits Rectangle {
+    property <length> wide: clamp(min(root.width, (root.height - 174px) * 1.42), 160px, 860px);
+    property <length> tall: root.wide / 1.42;
+    deck := Rectangle {
+        y: max(0px, (root.height - 174px - root.tall) / 2);
+        width: root.wide;
+        height: root.tall;
+        border-radius: Look.corner(20px);
+        background: Look.text.mix(Look.card, 0.05);
+        border-width: 1px;
+        border-color: Look.ink(0.12);
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 30px;
+        drop-shadow-color: #00000064;
+        property <length> disc: self.height * 0.44;
+        property <length> cx: self.height * 0.52;
+        Rectangle { x: deck.cx - self.width / 2; width: deck.disc * 2.1; height: self.width; border-radius: self.width / 2; background: black.mix(Look.card, 0.35); }
+        Rectangle { x: deck.cx - self.width / 2; width: deck.disc * 2; height: self.width; border-radius: self.width / 2; background: #121114; }
+        for i in 9: Rectangle {
+            x: deck.cx - self.width / 2;
+            width: deck.disc * 2 * (0.42 + 0.062 * i);
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 1px;
+            border-color: white.with-alpha(mod(i, 3) == 0 ? 0.1 : 0.05);
+        }
+        label := Rectangle {
+            x: deck.cx - self.width / 2;
+            width: deck.disc * 0.72;
+            height: self.width;
+            // The turn is kept, so that a pause holds the record where it is.
+            property <angle> turn;
+            transform-rotation: self.turn;
+            Timer { interval: 16ms; running: Now.playing && Look.moving && Go.awake; triggered => { label.turn = mod(label.turn / 1deg + 3.2, 360) * 1deg; } }
+            Cover { url: Now.song.cover; circle: true; }
+        }
+        Rectangle { x: deck.cx - self.width / 2; width: deck.disc * 0.06; height: self.width; border-radius: self.width / 2; background: Look.card; }
+        // The arm: at rest beside the record until a song is loaded, then from its rim to its label.
+        property <float> arm: Stage.arm(Now.along, Now.duration > 0 && (Now.playing || Now.paused));
+        animate arm { duration: Look.moving ? 600ms : 0ms; easing: ease-out; }
+        property <length> px: self.width * 0.9;
+        property <length> py: self.height * 0.16;
+        property <length> reach: self.height * 0.74;
+        property <length> tx: self.px + self.reach * cos(self.arm * 1deg);
+        property <length> ty: self.py + self.reach * sin(self.arm * 1deg);
+        property <length> hx: self.px + self.reach * 0.93 * cos(self.arm * 1deg);
+        property <length> hy: self.py + self.reach * 0.93 * sin(self.arm * 1deg);
+        Path {
+            width: 100%; height: 100%; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px;
+            stroke: #00000046; stroke-width: 5px; stroke-line-cap: round;
+            MoveTo { x: deck.px / 1px; y: deck.py / 1px + 4; }
+            LineTo { x: deck.tx / 1px; y: deck.ty / 1px + 4; }
+        }
+        Path {
+            width: 100%; height: 100%; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px;
+            stroke: #c4c4c4; stroke-width: 4px; stroke-line-cap: round;
+            MoveTo { x: deck.px / 1px; y: deck.py / 1px; }
+            LineTo { x: deck.tx / 1px; y: deck.ty / 1px; }
+        }
+        Rectangle { x: deck.px - self.width / 2; y: deck.py - self.height / 2; width: deck.height * 0.11; height: self.width; border-radius: self.width / 2; background: Look.text.mix(Look.card, 0.2); border-width: 1px; border-color: Look.ink(0.2); }
+        Path {
+            width: 100%; height: 100%; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px;
+            stroke: #8a8a8a; stroke-width: 11px;
+            MoveTo { x: deck.hx / 1px; y: deck.hy / 1px; }
+            LineTo { x: deck.tx / 1px; y: deck.ty / 1px; }
+        }
+        if Stage.sound-shown: Visualiser { x: deck.cx + deck.disc * 1.12; y: deck.height * 0.76; width: deck.width - self.x - deck.height * 0.06; height: deck.height * 0.18; }
+    }
+    VerticalLayout {
+        y: deck.y + deck.height + 16px;
+        width: min(root.width, 660px);
+        height: self.preferred-height;
+        SongHeading { title: 22; centred: true; }
+        Rectangle { height: 6px; }
+        Controls { }
+        Footer { }
+    }
+}
+
+/// No cover, only the words: the title as large as it goes in three lines, coloured from the accent to the cover's.
+component Poster inherits Rectangle {
+    property <length> across: root.width >= 900px ? 56px : 26px;
+    property <length> wide: root.width - root.across * 2;
+    property <float> size: Stage.poster(Now.song.title, root.wide / 1px, max(56px, root.height - 258px) / 1px, Look.text-scale);
+    if Stage.sound-shown && words.y - 46px > 60px: Visualiser { x: root.across; y: 26px; width: root.wide; height: words.y - 46px; }
+    words := VerticalLayout {
+        x: root.across;
+        y: root.height - 26px - self.height;
+        width: root.wide;
+        height: self.preferred-height;
+        // A line at a time: Slint has no line height to set, and the typeface's own is far too airy at this size.
+        for line in Stage.poster-lines(Now.song.title, root.wide / 1px, root.size * Look.text-scale): Text {
+            text: line;
+            height: root.size * 1.02px;
+            vertical-alignment: center;
+            font-size: root.size * 1px;
+            font-family: Look.font;
+            font-weight: 700;
+            letter-spacing: root.size * -0.035px;
+            overflow: elide;
+            color: @linear-gradient(110deg, Look.text.mix(Look.accent, 0.12) 0%, Look.text.mix(Now.lead, 0.3) 100%);
+        }
+        Rectangle { height: 10px + root.size * 0.05px; }
+        NowArtists { size: clamp(root.size * 0.3, 17, 44); }
+        if Now.album != "" && Now.album != Now.song.title: T { text: Now.album.to-uppercase(); size: 12; letter-spacing: 1.6px; color: Look.ink(0.6); height: 24px; }
+        Rectangle { height: 12px; }
+        Controls { }
+        Footer { }
+    }
+}
+
+/// The queue as a player's playlist: numbered lines with their lengths, the song and its controls over it.
+component Playlist inherits Rectangle {
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 140px;
+        spacing: 20px;
+        Picture { side: 140px; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            SongHeading { title: 20; artist: 13; }
+            Controls { }
+            Footer { }
+        }
+    }
+    Rectangle {
+        y: 156px;
+        height: parent.height - self.y;
+        background: Look.ink(0.055);
+        border-width: 1px;
+        border-color: Look.ink(0.08);
+        border-radius: Look.corner(12px);
+        scroll := Scroll {
+            x: 8px;
+            y: 8px;
+            width: parent.width - 16px;
+            height: parent.height - 16px;
+            lines := Rectangle {
+                height: Line-up.songs.length * 28px;
+                property <int> first: clamp(floor(scroll.top / 28px), 0, max(0, Line-up.songs.length - 1));
+                for n in clamp(ceil(scroll.seen / 28px) + 1, 0, Line-up.songs.length - lines.first): row := Rectangle {
+                    property <int> i: lines.first + n;
+                    property <bool> playing: self.i == Now.index;
+                    y: self.i * 28px;
+                    height: 28px;
+                    border-radius: Look.corner(6px);
+                    background: row.playing ? Look.accent.with-alpha(0.2) : Look.ink(touch.has-hover ? 0.06 : 0);
+                    T { x: 10px; width: parent.width - 80px; text: "\{row.i + 1}. \{Line-up.songs[row.i].title} — \{Line-up.songs[row.i].line}"; size: 13; color: row.playing ? Look.accent : Look.text; }
+                    T { x: parent.width - self.width - 12px; text: Line-up.songs[row.i].time; size: 12; color: Look.ink(0.62); overflow: clip; }
+                    touch := Press {
+                        name: Line-up.songs[row.i].title;
+                        mouse-cursor: default;
+                        clicked => { Bridge.send-number("jump", "index", row.i); }
+                        menu(x, y) => { Bridge.song-menu("queue", row.i, x, y); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component NowPlaying inherits Rectangle {
+    property <string> layout: Stage.layout;
+    if !Now.has: Empty { y: 0; width: 100%; height: self.preferred-height; title: "Nothing playing"; line: "Choose a track, then click the player to open this view."; }
+    if Now.has: Rectangle {
+        background: @linear-gradient(180deg, Now.lead.mix(Look.page, 0.42) 0%, Now.deep.mix(Look.page, 0.3) 50%, Look.page 100%);
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height - Go.foot;
+            if root.layout == "STAGE": CentreStage { }
+            if root.layout == "FOCUS": Focus { x: 28px; y: 20px; width: parent.width - 56px; height: parent.height - 40px; }
+            if root.layout == "BANNER": Banner { x: 20px; y: 20px; width: parent.width - 40px; height: parent.height - 40px; }
+            if root.layout == "SING_ALONG": SingAlong { x: 20px; y: 20px; width: parent.width - 40px; height: parent.height - 40px; }
+            if root.layout == "IMMERSIVE": Immersive { }
+            if root.layout == "SPLIT": Split { }
+            if root.layout == "COVER_FLOW": CoverFlow { }
+            if root.layout == "TURNTABLE": Beside { Turntable { } }
+            if root.layout == "POSTER": Poster { }
+            if root.layout == "PLAYLIST": Playlist { x: 20px; y: 20px; width: parent.width - 40px; height: parent.height - 40px; }
+            if root.layout == "SIDE_BY_SIDE" || root.layout == "PANEL_LEFT": Beside { left: root.layout == "PANEL_LEFT"; Standard { } }
+        }
+    }
+}

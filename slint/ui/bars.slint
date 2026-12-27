@@ -1,0 +1,646 @@
+// The player bar, in each of the desktop app's twelve layouts, and the mini player.
+
+import { Look, T, Icon, Cover, Logo, Spinner, I } from "look.slint";
+import { Bridge, Go, Now, Over, Player, Shown, Volume } from "state.slint";
+import { Drawing, Press, IconButton, LikeButton, DownloadButton } from "widgets.slint";
+import { VolumeButton } from "volume.slint";
+
+// ---------------------------------------------------------------------------------------------------- the seek bar
+
+/// The part of any bar that seeks: a click or a drag anywhere on it.
+export component SeekArea inherits TouchArea {
+    in property <length> inset;
+    function read() { Now.held = clamp((self.mouse-x - root.inset) / (self.width - root.inset * 2), 0, 1); }
+    enabled: Now.duration > 0;
+    mouse-cursor: pointer;
+    accessible-role: slider;
+    accessible-label: "Seek";
+    accessible-value: round(Now.along * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-action-increment => { Player.seek-to(clamp(Now.along + 0.02, 0, 1)); }
+    accessible-action-decrement => { Player.seek-to(clamp(Now.along - 0.02, 0, 1)); }
+    accessible-action-set-value(v) => { if v.is-float() { Player.seek-to(clamp(v.to-float() / 100, 0, 1)); } }
+    pointer-event(e) => {
+        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { root.read(); }
+        else if e.kind == PointerEventKind.up && Now.held >= 0 { Player.seek-to(Now.held); Now.held = -1; }
+        else if e.kind == PointerEventKind.cancel { Now.held = -1; }
+    }
+    moved => { if self.pressed && Now.held >= 0 { root.read(); } }
+}
+
+/// The seek bar in the style chosen, with its times. `times`: "ends", "after" as "0:58 / 2:31", or "none".
+export component SeekBar inherits Rectangle {
+    in property <string> times: "ends";
+    /// No taller than a line, for one set inside something else.
+    in property <bool> compact;
+    height: root.compact ? 24px : Now.seek-style == "BARS" ? 36px : 30px;
+    horizontal-stretch: 1;
+    min-width: 60px;
+    property <float> written: root.compact ? 10 : 11;
+    property <length> side: root.times == "ends" ? max(zero.preferred-width, trail.preferred-width) + (root.compact ? 8px : 14px) : 0px;
+    property <length> after: root.times == "after" ? both.preferred-width + 20px : 0px;
+    property <float> amplitude: Now.playing && Now.held < 0 ? 1 : 0;
+    animate amplitude { duration: Look.moving ? 450ms : 0ms; }
+    zero := T { visible: false; text: "00:00"; size: root.written; }
+    trail := T { x: parent.width - self.preferred-width; visible: root.times == "ends"; text: Now.trailing; size: root.written; color: Look.ink(0.68); overflow: clip; }
+    if root.times == "ends": T { x: 0; text: Now.clock(Now.at); size: root.written; color: Look.ink(0.68); overflow: clip; }
+    both := T { x: parent.width - self.preferred-width; visible: root.times == "after"; text: "\{Now.clock(Now.at)} / \{Now.trailing}"; size: root.written; color: Look.ink(0.68); overflow: clip; }
+    // Drawn a little past its ends, for the handles that hang over them.
+    area := Rectangle {
+        x: root.side;
+        width: root.width - root.side * 2 - root.after;
+        Drawing {
+            x: -12px;
+            width: parent.width + 24px;
+            height: parent.height;
+            shapes: Player.seek(Now.seek-style, parent.width / 1px, parent.height / 1px, Now.along, Now.has && Now.duration > 0 && !Now.busy, touch.has-hover || Now.held >= 0,
+                Now.seek-style == "WAVE" || Now.seek-style == "NEON" ? Now.phase : 0, root.amplitude, Now.song.key, Now.duration, Look.rev);
+        }
+        touch := SeekArea { }
+    }
+}
+
+component Progress3 inherits Rectangle {
+    height: 3px;
+    border-radius: 1.5px;
+    background: Look.ink(0.12);
+    Rectangle { x: 0; width: parent.width * Now.along; border-radius: 1.5px; background: Look.accent; }
+}
+
+/// The song's place as a line of three points in a band of ten that seeks.
+export component Hairline inherits Rectangle {
+    height: 10px;
+    Progress3 { }
+    SeekArea { }
+}
+
+// ------------------------------------------------------------------------------------------------------ the pieces
+
+/// The filled round button for play and pause.
+export component PlayButton inherits Rectangle {
+    in property <length> side: 42px;
+    width: root.side;
+    height: root.side;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    Rectangle {
+        border-radius: self.width / 2;
+        background: touch.has-hover ? white.mix(Look.accent, 0.12) : Look.accent;
+        animate background { duration: Look.quick; }
+    }
+    if Now.busy: Spinner { side: root.side * 0.42; tint: Look.on-accent; }
+    if !Now.busy: Icon { icon: Now.playing ? I.pause : I.play; side: round(root.side * 0.54 / 1px) * 1px; tint: Look.on-accent; }
+    touch := Press { name: Now.playing ? "Pause" : "Play"; hint: self.name; mouse-cursor: default; clicked => { Bridge.send("toggle"); } }
+}
+
+component Middle inherits VerticalLayout { alignment: center; horizontal-stretch: 0; }
+
+component ShuffleButton inherits IconButton { icon: I.shuffle; active: Now.shuffle; hint: "Shuffle"; clicked => { Bridge.send("shuffle"); } }
+component RepeatButton inherits IconButton { icon: Now.repeat-one ? I.repeat-one : I.repeat; active: Now.repeat; hint: "Repeat"; clicked => { Bridge.send("repeat"); } }
+
+/// Previous, play and next, with shuffle, stop and repeat where the bar has them.
+component Transport inherits HorizontalLayout {
+    in property <Shown> shown;
+    in property <length> play: 42px;
+    in property <length> button: 36px;
+    /// The buttons beside the first and the last, and those two on a tint of their own.
+    in property <length> outer: root.button;
+    in property <bool> tonal;
+    horizontal-stretch: 0;
+    if root.shown.shuffle: Middle { ShuffleButton { side: root.outer; } }
+    Middle {
+        Rectangle {
+            width: root.button;
+            height: root.button;
+            border-radius: self.width / 2;
+            background: root.tonal ? Look.wash(0.24) : transparent;
+            IconButton { icon: I.previous; side: root.button; hint: "Previous track"; clicked => { Bridge.send("previous"); } }
+        }
+    }
+    Rectangle { width: 4px; }
+    Middle { PlayButton { side: root.play; } }
+    Rectangle { width: 4px; }
+    if root.shown.stop: Middle { IconButton { icon: I.stop; side: root.outer; hint: "Stop"; clicked => { Bridge.send("stop"); } } }
+    Middle {
+        Rectangle {
+            width: root.button;
+            height: root.button;
+            border-radius: self.width / 2;
+            background: root.tonal ? Look.wash(0.24) : transparent;
+            IconButton { icon: I.next; side: root.button; hint: "Next track"; clicked => { Bridge.send("next"); } }
+        }
+    }
+    if root.shown.repeat: Middle { RepeatButton { side: root.outer; } }
+}
+
+/// The song's cover, which opens Now playing.
+component SongCover inherits Rectangle {
+    in property <length> side: 40px;
+    in property <length> radius: 7px;
+    width: root.side;
+    height: root.side;
+    horizontal-stretch: 0;
+    Cover { url: Now.has ? Now.song.cover : ""; radius: root.radius; }
+    Press { name: "Open now playing"; clicked => { if Now.has { Go.to(Go.now); } } }
+}
+
+/// Title over artist, or over what went wrong, in red. The title opens Now playing, the artist their page.
+component SongWords inherits VerticalLayout {
+    in property <float> title: 13;
+    in property <float> detail: 11;
+    in property <bool> centred;
+    alignment: center;
+    spacing: 1px;
+    min-width: 0;
+    property <color> quiet: Now.error != "" ? Look.error : Look.subtext;
+    Rectangle {
+        height: name.preferred-height;
+        preferred-width: name.preferred-width + 1px;
+        min-width: 0;
+        name := T { width: 100%; text: Now.has ? Now.song.title : "Nothing playing"; size: root.title; font-weight: 600; horizontal-alignment: root.centred ? center : left; }
+        Press {
+            name: name.text;
+            clicked => { if Now.has { Go.to(Go.now); } }
+            menu(x, y) => { if Now.has { Bridge.song-menu("now", 0, x, y); } }
+        }
+    }
+    Rectangle {
+        height: below.preferred-height;
+        preferred-width: below.preferred-width + 1px;
+        min-width: 0;
+        below := T {
+            width: 100%;
+            text: Now.error != "" ? Now.error : Now.has ? Now.song.line : "Choose a track to start";
+            size: root.detail;
+            color: root.quiet;
+            horizontal-alignment: root.centred ? center : left;
+        }
+        if Now.has && Now.error == "" && Now.song.line != "": Rectangle {
+            width: min(parent.width, below.preferred-width);
+            x: root.centred ? (parent.width - self.width) / 2 : 0px;
+            if artist.has-hover: Rectangle { y: parent.height - 1px; height: 1px; background: root.quiet; }
+            artist := Press { name: Now.song.line; clicked => { Bridge.artist("now", 0, Now.song.a0 == "" ? Now.song.line : Now.song.a0); } menu(x, y) => { Bridge.song-menu("now", 0, x, y); } }
+        }
+    }
+}
+
+component NowLike inherits LikeButton { song: Now.song; list: "now"; index: 0; }
+component NowDownload inherits DownloadButton { song: Now.song; list: "now"; index: 0; }
+component NowAdd inherits IconButton { icon: I.add-to-playlist; hint: "Add to playlist"; clicked => { Bridge.menu("add", self.absolute-position.x, self.absolute-position.y); } }
+
+/// Pause after a while, or when the song ends.
+export component SleepButton inherits IconButton { icon: I.sleep; active: Now.sleeping; hint: Now.sleep-hint; clicked => { Bridge.menu("sleep", self.absolute-position.x, self.absolute-position.y); } }
+/// Where the music plays: this computer, or another of the listener's devices.
+export component DevicesButton inherits IconButton { icon: I.connect; active: Now.elsewhere; hint: "Devices"; clicked => { Bridge.menu("devices", self.absolute-position.x, self.absolute-position.y); } }
+
+component QueueButton inherits Rectangle {
+    width: 34px;
+    height: 34px;
+    IconButton { icon: I.queue; active: Go.panel == 0 && Go.beside; hint: "Up next"; clicked => { Go.toggle-panel(0); } }
+    if Now.queued > 0: Rectangle {
+        width: max(14px, count.preferred-width + 7px);
+        height: 14px;
+        x: 27px - self.width / 2;
+        y: 1px;
+        border-radius: 7px;
+        background: Look.accent;
+        count := T { text: Now.queued; size: 9; font-weight: 600; color: Look.on-accent; overflow: clip; letter-spacing: 0; }
+    }
+}
+component LyricsButton inherits IconButton { icon: I.lyrics; active: Go.panel == 1 && Go.beside; hint: "Show lyrics"; clicked => { Go.toggle-panel(1); } }
+component SpeedButton inherits IconButton {
+    icon: I.speed;
+    active: abs(Now.speed - 1) > 0.001;
+    hint: "Speed, \{round(Now.speed * 100) / 100}×";
+    clicked => {
+        Over.pop-x = self.absolute-position.x;
+        Over.pop-y = self.absolute-position.y;
+        Over.pop-w = self.width;
+        Over.pop-h = self.height;
+        Over.pop = Over.pop == "speed" ? "" : "speed";
+    }
+}
+component MiniButton inherits IconButton { icon: I.mini; active: Go.mini; hint: "Mini player"; clicked => { Go.want-mini(!Go.mini); } }
+
+/// The mini player, then whichever tools are shown, in the app's order.
+component Tools inherits HorizontalLayout {
+    in property <Shown> shown;
+    in property <bool> devices-last;
+    horizontal-stretch: 0;
+    Middle { MiniButton { } }
+    if root.shown.devices && !root.devices-last: Middle { DevicesButton { } }
+    if root.shown.sleep: Middle { SleepButton { } }
+    if root.shown.queue: Middle { QueueButton { } }
+    if root.shown.lyrics: Middle { LyricsButton { } }
+    if root.shown.speed: Middle { SpeedButton { } }
+    if root.shown.volume: Middle { VolumeButton { } }
+    if root.shown.devices && root.devices-last: Middle { DevicesButton { } }
+}
+
+component Elapsed inherits T { text: "\{Now.clock(Now.at)} / \{Now.trailing}"; size: 11; color: Look.subtext; overflow: clip; horizontal-stretch: 0; }
+
+/// What a lifted bar lies on: a card with a soft shadow and a hairline edge, which takes the pointer.
+component Lifted inherits Rectangle {
+    background: Look.light ? Look.panel : Look.card;
+    border-width: 1px;
+    border-color: Look.ink(0.1);
+    drop-shadow-offset-y: 6px;
+    drop-shadow-blur: 22px;
+    drop-shadow-color: #0000006e;
+    TouchArea { }
+}
+
+// ----------------------------------------------------------------------------------------------------- the layouts
+
+component Bar inherits Rectangle {
+    in property <bool> narrow: root.width < 900px;
+    in property <bool> tight;
+    in property <string> style: Player.style;
+    out property <Shown> shown: Player.shown(root.style, root.narrow, root.tight, Player.rev);
+}
+
+/// The hairline between a bar and the page.
+component Edge inherits Rectangle {
+    Rectangle { y: Player.top ? parent.height - 1px : 0px; height: 1px; background: Look.accent.with-alpha(0.22); }
+}
+
+/// One row: transport, the song's buttons, the song, the seek bar and the tools.
+component Inline inherits Bar {
+    tight: root.width < 680px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Transport { shown: root.shown; }
+        if Now.has: Rectangle { width: 4px; }
+        if Now.has && root.shown.like: Middle { NowLike { } }
+        if Now.has && !root.narrow: Middle { NowDownload { } }
+        if Now.has && !root.narrow: Middle { NowAdd { } }
+        Rectangle { width: 14px; }
+        Middle { SongCover { } }
+        Rectangle { width: 10px; }
+        SongWords { width: root.tight ? 78px : root.narrow ? 126px : 180px; }
+        Rectangle { width: 16px; }
+        VerticalLayout { alignment: center; horizontal-stretch: 1; SeekBar { } }
+        Rectangle { width: 10px; }
+        Tools { shown: root.shown; devices-last: true; }
+    }
+}
+
+/// The seek bar across the top; the song, the controls in the true middle and the tools beneath.
+component Stacked inherits Bar {
+    background: Look.card.mix(Look.panel, 0.6);
+    Rectangle { y: 0; height: 1px; background: Look.accent.with-alpha(0.35); }
+    SeekBar { x: 16px; y: 4px + (30px - self.height) / 2; width: parent.width - 32px; }
+    HorizontalLayout {
+        x: 16px;
+        y: 34px;
+        width: max(0px, middle.x - self.x - 8px);
+        height: 62px;
+        alignment: start;
+        Middle { SongCover { side: 52px; radius: 11px; } }
+        Rectangle { width: 12px; }
+        SongWords { title: 14; detail: 12; }
+        if Now.has: Rectangle { width: 4px; }
+        if Now.has && root.shown.like: Middle { NowLike { } }
+        if Now.has: Middle { NowDownload { } }
+    }
+    middle := Transport {
+        x: (parent.width - self.width) / 2;
+        y: 34px;
+        width: self.preferred-width;
+        height: 62px;
+        shown: root.shown;
+        play: 50px;
+        button: 38px;
+        outer: 36px;
+        tonal: true;
+    }
+    Tools { x: parent.width - self.width - 16px; y: 34px; width: self.preferred-width; height: 62px; shown: root.shown; }
+}
+
+/// The song on the left, the transport over the seek bar in the true middle, the tools on the right.
+component Centred inherits Bar {
+    Edge { }
+    property <length> wide: clamp(root.width * 0.42, 300px, 560px);
+    HorizontalLayout {
+        x: 16px;
+        width: (root.width - root.wide) / 2 - 24px;
+        alignment: start;
+        Middle { SongCover { side: 52px; radius: 10px; } }
+        Rectangle { width: 12px; }
+        SongWords { title: 14; detail: 12; }
+        if Now.has: Rectangle { width: 4px; }
+        if Now.has && root.shown.like: Middle { NowLike { } }
+        if Now.has && !root.narrow: Middle { NowDownload { } }
+    }
+    Transport { y: 9px; width: self.preferred-width; height: 42px; shown: root.shown; play: 40px; }
+    SeekBar { y: 51px + (30px - self.height) / 2; width: root.wide; }
+    Tools { x: parent.width - self.width - 16px; width: self.preferred-width; shown: root.shown; }
+}
+
+/// One short row, the song's place a hairline along the edge that faces the page.
+component Slim inherits Bar {
+    narrow: root.width < 960px;
+    property <bool> first: Player.style == "SLIM_LEFT";
+    Hairline { y: Player.top ? parent.height - 10px : 0px; }
+    HorizontalLayout {
+        y: Player.top ? 0px : parent.height - 48px;
+        height: 48px;
+        padding-left: 12px;
+        padding-right: 12px;
+        if root.first: Transport { shown: root.shown; play: 34px; button: 30px; }
+        if root.first: Rectangle { width: 14px; }
+        Middle { SongCover { side: 32px; radius: 6px; } }
+        Rectangle { width: 10px; }
+        // Title and artist on one line, the artist quieter.
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 60px;
+            HorizontalLayout {
+                alignment: start;
+                T { text: Now.has ? Now.song.title : "Nothing playing"; size: 13; font-weight: 600; min-width: min(40px, self.preferred-width); }
+                if Now.has || Now.error != "": T { text: "  ·  \{Now.error != "" ? Now.error : Now.song.line}"; size: 13; color: Now.error != "" ? Look.error : Look.subtext; }
+            }
+            Press { name: Now.has ? Now.song.title : "Nothing playing"; clicked => { if Now.has { Go.to(Go.now); } } menu(x, y) => { if Now.has { Bridge.song-menu("now", 0, x, y); } } }
+        }
+        Rectangle { width: 10px; }
+        Elapsed { }
+        Rectangle { width: 8px; }
+        if !root.first: Transport { shown: root.shown; play: 34px; button: 30px; }
+        if Now.has: Rectangle { width: 4px; }
+        if Now.has && root.shown.like: Middle { NowLike { side: 32px; } }
+        if Now.has && !root.narrow: Middle { NowDownload { side: 32px; } }
+        Tools { shown: root.shown; }
+    }
+}
+
+/// A large cover and a large title over the colours of the artwork.
+component Spotlight inherits Bar {
+    background: Look.card.mix(Look.panel, 0.6);
+    Rectangle { background: @linear-gradient(90deg, Now.lead.with-alpha(0.55) 0%, Now.deep.with-alpha(0.385) 50%, Now.deep.with-alpha(0) 100%); }
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 18px;
+        padding-right: 18px;
+        Middle { SongCover { side: 92px; radius: 14px; } }
+        Rectangle { width: 18px; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 6px;
+            min-width: 120px;
+            SongWords { title: 19; detail: 13; }
+            SeekBar { }
+        }
+        Rectangle { width: 18px; }
+        Transport { shown: root.shown; play: 52px; button: 40px; }
+        Rectangle { width: 10px; }
+        if Now.has && root.shown.like: Middle { NowLike { side: 36px; } }
+        Tools { shown: root.shown; }
+    }
+}
+
+/// The bar lifted off the window's edge and rounded, over the page.
+component Floating inherits Bar {
+    tight: root.width < 704px;
+    narrow: root.width < 924px;
+    property <bool> line-only: root.width < 844px;
+    property <length> corner: min(Look.corner(28px), 32px);
+    lifted := Lifted {
+        x: 12px;
+        y: 12px;
+        width: parent.width - 24px;
+        height: 64px;
+        border-radius: root.corner;
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            Transport { shown: root.shown; play: 40px; button: 34px; }
+            if Now.has: Rectangle { width: 4px; }
+            if Now.has && root.shown.like: Middle { NowLike { } }
+            if Now.has && !root.narrow: Middle { NowDownload { } }
+            if Now.has && !root.narrow: Middle { NowAdd { } }
+            Rectangle { width: 14px; }
+            Middle { SongCover { radius: 9px; } }
+            Rectangle { width: 10px; }
+            if root.line-only: SongWords { horizontal-stretch: 1; }
+            if root.line-only: Rectangle { width: 8px; }
+            if root.line-only: Elapsed { }
+            if !root.line-only: SongWords { width: root.narrow ? 126px : 180px; }
+            if !root.line-only: Rectangle { width: 16px; }
+            if !root.line-only: VerticalLayout { alignment: center; horizontal-stretch: 1; SeekBar { } }
+            Rectangle { width: 10px; }
+            Tools { shown: root.shown; }
+        }
+        if root.line-only: Hairline { x: root.corner + 6px; y: parent.height - 10px; width: parent.width - self.x * 2; }
+    }
+}
+
+/// A small pill in the middle, which opens into the seek bar and the volume while it is pointed at.
+component Island inherits Bar {
+    property <bool> over: Over.mouse-x >= pill.absolute-position.x && Over.mouse-x <= pill.absolute-position.x + pill.width
+        && Over.mouse-y >= pill.absolute-position.y && Over.mouse-y <= pill.absolute-position.y + pill.height;
+    property <bool> kept;
+    property <bool> want: root.over || Now.held >= 0 || (root.kept && (Over.pop != "" || Over.menu-open));
+    changed want => { if self.want { self.kept = true; } }
+    // Open for a moment after the pointer has gone.
+    Timer { interval: 420ms; running: root.kept && !root.want; triggered => { root.kept = false; } }
+    property <float> grown: root.kept ? 1 : 0;
+    animate grown { duration: Look.quick; }
+    pill := Lifted {
+        width: min(420px + 120px * root.grown, parent.width - 24px);
+        height: 52px + 40px * root.grown;
+        y: Player.top ? 12px : parent.height - 12px - self.height;
+        border-radius: min(Look.corner(28px), 26px);
+        if root.grown > 0.6: HorizontalLayout {
+            y: Player.top ? 52px : 6px;
+            height: 34px;
+            padding-left: 16px;
+            padding-right: 10px;
+            spacing: 4px;
+            VerticalLayout { alignment: center; horizontal-stretch: 1; SeekBar { } }
+            if root.shown.speed: Middle { SpeedButton { } }
+            if root.shown.volume: Middle { VolumeButton { } }
+        }
+        body := Rectangle {
+            y: Player.top ? 0px : parent.height - 52px;
+            height: 52px;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 10px;
+                Middle { SongCover { side: 36px; radius: 18px; } }
+                Rectangle { width: 10px; }
+                SongWords { horizontal-stretch: 1; }
+                Rectangle { width: 6px; }
+                Transport { play: 36px; button: 32px; }
+                if root.shown.sleep: Middle { SleepButton { } }
+                if root.shown.devices: Middle { DevicesButton { } }
+            }
+            if root.grown < 1: Progress3 { x: max(14px, pill.border-radius); y: parent.height - 6px; width: parent.width - self.x * 2; opacity: 1 - root.grown; }
+        }
+    }
+}
+
+/// The song in a display at the centre, as a stereo shows it.
+component Display inherits Bar {
+    tight: root.width < 700px;
+    Edge { }
+    left := Transport { x: 16px; width: self.preferred-width; shown: root.shown; play: 38px; button: 32px; }
+    right := HorizontalLayout {
+        x: parent.width - self.width - 16px;
+        width: self.preferred-width;
+        if Now.has && !root.narrow: Middle { NowDownload { } }
+        Tools { shown: root.shown; }
+    }
+    card := Rectangle {
+        width: max(200px, min(root.width * 0.46, 660px, root.width - 32px - 2 * (max(left.width, right.width) + 8px)));
+        height: 62px;
+        border-radius: Look.corner(8px);
+        background: Look.raised;
+        Rectangle { y: 0; height: 7px; border-top-left-radius: parent.border-radius; border-top-right-radius: parent.border-radius; background: @linear-gradient(180deg, Look.ink(0.07) 0%, Look.ink(0) 100%); }
+        SongCover { x: 0; side: 62px; radius: 8px; }
+        SongWords { x: 70px + self.clear; y: 2px; width: parent.width - 78px - self.clear * 2; height: 36px; centred: true; property <length> clear: root.shown.like && Now.has ? 26px : 0px; }
+        SeekBar { x: 70px; y: parent.height - 25px; width: parent.width - 78px; compact: true; }
+        if root.shown.like && Now.has: NowLike { x: parent.width - 30px; y: 2px; side: 28px; }
+        Rectangle { border-radius: parent.border-radius; border-width: 1px; border-color: Look.ink(0.09); }
+    }
+}
+
+/// A desktop's taskbar: Start, a quick launch of the controls, the song as a pressed button, and a tray with the clock.
+component Taskbar inherits Bar {
+    background: Look.card.mix(Look.panel, 0.6);
+    Rectangle { y: 0; height: 1px; background: Look.ink(0.16); }
+    HorizontalLayout {
+        padding: 6px;
+        Rectangle {
+            width: 84px;
+            border-radius: Look.corner(6px);
+            border-width: 1px;
+            border-color: Look.ink(0.16);
+            background: start.has-hover ? Look.accent.mix(Look.wash(0.28), 0.15) : Look.wash(0.28);
+            animate background { duration: Look.quick; }
+            Logo { x: 10px; side: 20px; }
+            T { x: 36px; text: "Start"; font-weight: 700; overflow: clip; }
+            start := Press { name: "Start"; hint: "Open Now playing"; mouse-cursor: default; clicked => { Go.to(Go.now); } }
+        }
+        Rectangle { width: 6px; }
+        Transport { shown: root.shown; play: 34px; button: 32px; }
+        if Now.has && root.shown.like: Middle { NowLike { side: 32px; } }
+        Rectangle { width: 8px; }
+        Rectangle {
+            preferred-width: 280px;
+            max-width: 280px;
+            min-width: 70px;
+            horizontal-stretch: 1;
+            border-radius: Look.corner(4px);
+            border-width: 1px;
+            border-color: Look.ink(0.2);
+            background: Look.ink(0.12);
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: 8px;
+                Middle { SongCover { side: 28px; radius: 4px; } }
+                SongWords { title: 12; detail: 10; horizontal-stretch: 1; }
+            }
+        }
+        Rectangle { width: 10px; }
+        seek := VerticalLayout { alignment: center; horizontal-stretch: 3; min-width: 60px; SeekBar { times: seek.width > 200px ? "ends" : "none"; } }
+        Rectangle { width: 6px; }
+        Rectangle {
+            horizontal-stretch: 0;
+            border-radius: Look.corner(4px);
+            border-width: 1px;
+            border-color: Look.ink(0.1);
+            background: Look.ink(0.05);
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                Tools { shown: root.shown; }
+                if Player.clock: T { width: 46px; text: Player.time; size: 12; horizontal-alignment: right; overflow: clip; }
+            }
+        }
+    }
+}
+
+/// A desktop music player's toolbar: flat buttons, a slider with the time after it, then the modes and the volume.
+component Toolbar inherits Bar {
+    narrow: root.width < 1000px;
+    tight: root.width < 780px;
+    property <bool> first: Player.style == "TOOLBAR";
+    Edge { }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        if !root.tight: Middle { SongCover { } }
+        if !root.tight: Rectangle { width: 10px; }
+        if !root.tight: SongWords { width: root.narrow ? 120px : 180px; }
+        if !root.tight: Rectangle { width: 12px; }
+        if Now.has && root.first: Middle { NowAdd { } }
+        Middle { IconButton { icon: I.previous; hint: "Previous track"; clicked => { Bridge.send("previous"); } } }
+        // Play and pause are two buttons here, as they were on the players this is drawn after.
+        if root.first: Middle { IconButton { icon: I.play; active: Now.playing; hint: "Play"; clicked => { if !Now.playing { Bridge.send("toggle"); } } } }
+        if root.first: Middle { IconButton { icon: I.pause; active: Now.paused; hint: "Pause"; clicked => { if Now.playing { Bridge.send("toggle"); } } } }
+        if !root.first: Middle { IconButton { icon: Now.playing ? I.pause : I.play; hint: Now.playing ? "Pause" : "Play"; clicked => { Bridge.send("toggle"); } } }
+        if root.shown.stop: Middle { IconButton { icon: I.stop; hint: "Stop"; clicked => { Bridge.send("stop"); } } }
+        Middle { IconButton { icon: I.next; hint: "Next track"; clicked => { Bridge.send("next"); } } }
+        Rectangle { width: 12px; }
+        VerticalLayout { alignment: center; horizontal-stretch: 1; SeekBar { times: "after"; } }
+        Rectangle { width: 10px; }
+        if Now.has && !root.first && root.shown.like: Middle { NowLike { } }
+        if !root.first && root.shown.lyrics: Middle { LyricsButton { } }
+        if !root.first && root.shown.queue: Middle { QueueButton { } }
+        if root.shown.repeat: Middle { RepeatButton { } }
+        if root.shown.shuffle: Middle { ShuffleButton { } }
+        if root.shown.sleep: Middle { SleepButton { } }
+        if root.shown.devices: Middle { DevicesButton { } }
+        if root.shown.speed: Middle { SpeedButton { } }
+        if root.shown.volume: Middle { VolumeButton { } }
+        Middle { MiniButton { } }
+    }
+}
+
+/// The bar in force.
+export component PlayerBar inherits Rectangle {
+    height: Player.tall;
+    if Player.style == "STACKED": Stacked { }
+    if Player.style == "CENTERED": Centred { }
+    if Player.style == "SLIM" || Player.style == "SLIM_LEFT": Slim { }
+    if Player.style == "SPOTLIGHT": Spotlight { }
+    if Player.style == "FLOATING": Floating { }
+    if Player.style == "DISPLAY": Display { }
+    if Player.style == "TASKBAR": Taskbar { }
+    if Player.style == "TOOLBAR" || Player.style == "TOOLBAR_2": Toolbar { }
+    if Player.style == "INLINE": Rectangle { Edge { } Inline { } }
+}
+
+/// The Island, which is taller than its place while it is open.
+export component IslandBar inherits Rectangle {
+    height: 104px;
+    Island { }
+}
+
+/// The player in a small window of its own, over the others.
+export component MiniPlayer inherits Rectangle {
+    background: Look.page;
+    VerticalLayout {
+        padding: 10px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        HorizontalLayout {
+            height: 64px;
+            SongCover { side: 64px; radius: 8px; }
+            Rectangle { width: 12px; }
+            SongWords { title: 14; detail: 12; horizontal-stretch: 1; }
+            Middle { IconButton { icon: I.expand; side: 30px; hint: "Back to the whole window"; clicked => { Go.want-mini(false); } } }
+        }
+        Hairline { }
+        Rectangle {
+            Elapsed { x: 0; }
+            Transport { width: self.preferred-width; play: 36px; button: 30px; }
+            VolumeButton { x: parent.width - self.width; width: self.preferred-width; beside: true; }
+        }
+    }
+}

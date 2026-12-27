@@ -1,0 +1,209 @@
+// What lies over the page: menus, the volume's and the speed's pop-outs, dialogs, hints and Noctorium's notices.
+
+import { Look, T, Words, I } from "look.slint";
+import { Over, Smart, Go, Player } from "state.slint";
+import { Press, Field, Pill, Primary, Chip, Chips, IconButton, Scroll } from "widgets.slint";
+import { VolumePop, Speeds } from "volume.slint";
+
+component Sheet inherits Rectangle {
+    background: Look.card;
+    border-width: 1px;
+    border-color: Look.line;
+    border-radius: Look.corner(12px);
+    drop-shadow-offset-y: 8px;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: #00000078;
+}
+
+component MenuView inherits Rectangle {
+    TouchArea {
+        clicked => { Over.menu-open = false; }
+        pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { Over.menu-open = false; } }
+    }
+    sheet := Sheet {
+        border-radius: Look.corner(10px);
+        width: clamp(inside.preferred-width, 170px, 340px);
+        height: min(inside.preferred-height, 400px, root.height - 16px);
+        x: clamp(Over.menu-x, 8px, max(8px, root.width - self.width - 8px));
+        y: Over.menu-y + self.height > root.height - 8px ? max(8px, Over.menu-y - self.height - 40px) : Over.menu-y;
+        TouchArea { }
+        Scroll {
+            inside := VerticalLayout {
+                padding: 6px;
+                for line[i] in Over.menu: Rectangle {
+                    height: line.rule ? 9px : Look.size(14) + 18px;
+                    border-radius: Look.corner(7px);
+                    background: Look.ink(touch.has-hover && !line.rule ? 0.09 : 0);
+                    if line.rule: Rectangle { height: 1px; width: parent.width - 12px; background: Look.line; }
+                    if !line.rule: HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 14px;
+                        T { text: line.text + (line.more ? "  ›" : ""); font-weight: line.on ? 600 : 400; color: line.on ? Look.accent : Look.text; }
+                    }
+                    touch := Press { enabled: !line.rule; name: line.text; mouse-cursor: default; clicked => { Over.pick(i); } }
+                }
+            }
+        }
+    }
+}
+
+component PopView inherits Rectangle {
+    property <bool> over: (Over.mouse-x >= sheet.x - 12px && Over.mouse-x <= sheet.x + sheet.width + 12px && Over.mouse-y >= sheet.y - 12px && Over.mouse-y <= sheet.y + sheet.height + 12px)
+        || (Over.mouse-x >= Over.pop-x && Over.mouse-x <= Over.pop-x + Over.pop-w && Over.mouse-y >= Over.pop-y && Over.mouse-y <= Over.pop-y + Over.pop-h);
+    in property <bool> leaves;
+    // Opened by being pointed at, it goes when it no longer is.
+    Timer { interval: 250ms; running: root.leaves && !root.over; triggered => { Over.pop = ""; } }
+    if !root.leaves: TouchArea { clicked => { Over.pop = ""; } }
+    sheet := Sheet {
+        width: inside.preferred-width;
+        height: inside.preferred-height;
+        x: clamp(Over.pop-x + Over.pop-w - self.width, 8px, max(8px, root.width - self.width - 8px));
+        y: Over.pop-y - self.height - 8px < 8px ? Over.pop-y + Over.pop-h + 8px : Over.pop-y - self.height - 8px;
+        TouchArea { }
+        inside := VerticalLayout {
+            padding: 14px;
+            if Over.pop == "volume": VolumePop { }
+            if Over.pop == "speed": Speeds { width: 230px; }
+        }
+    }
+}
+
+component NameDialog inherits VerticalLayout {
+    width: 340px;
+    spacing: 12px;
+    T { text: Over.heading; size: 18; font-weight: 700; }
+    if Over.detail != "": Words { text: Over.detail; size: 13; }
+    if Over.dialog == "name": Field {
+        text <=> Over.text;
+        hint: "Its name";
+        most: 150;
+        init => { self.take-caret(); }
+        entered => { Over.answer(true); }
+        escaped => { Over.answer(false); }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Primary { text: Over.yes; clicked => { Over.answer(true); } }
+        Pill { text: "Cancel"; clicked => { Over.answer(false); } }
+    }
+}
+
+component Small inherits T { size: 13; font-weight: 600; }
+
+component SmartDialog inherits VerticalLayout {
+    width: 560px;
+    spacing: 12px;
+    T { text: Over.heading; size: 18; font-weight: 700; }
+    if Smart.making: Field { text <=> Over.text; hint: "Its name"; most: 150; }
+    if Smart.making: Small { text: "Start from"; }
+    if Smart.making: Chips { choices: Smart.ready; tall: 32px; picked(i) => { Smart.start-from(i); } }
+    Small { text: "Songs that match"; }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Chip { text: "Every rule"; tall: 30px; on: Smart.all; clicked => { Smart.match-all(true); } }
+        Chip { text: "Any rule"; tall: 30px; on: !Smart.all; clicked => { Smart.match-all(false); } }
+    }
+    for rule[i] in Smart.rules: HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        if rule.before != "": T { text: rule.before; size: 13; overflow: clip; }
+        if rule.numbered: Field { width: 76px; text: rule.number; name: rule.before; most: 4; typed(v) => { Smart.number(i, v); } }
+        if rule.artist: Field { width: 220px; text: rule.text; hint: "Name"; most: 200; typed(v) => { Smart.written(i, v); } }
+        if rule.service != "": VerticalLayout { alignment: center; service := Chip { tall: 30px; text: rule.service; clicked => { Smart.service(i, service.absolute-position.x, service.absolute-position.y + service.height); } } }
+        if rule.after != "": T { text: rule.after; size: 13; overflow: clip; }
+        VerticalLayout { alignment: center; IconButton { icon: I.close; side: 28px; hint: "Take this rule out"; clicked => { Smart.remove(i); } } }
+    }
+    HorizontalLayout {
+        alignment: start;
+        add := Pill { text: "Add a rule"; tall: 34px; clicked => { Smart.add(add.absolute-position.x, add.absolute-position.y + add.height); } }
+    }
+    Small { text: "At most"; }
+    Chips { choices: Smart.limits; tall: 30px; picked(i) => { Smart.limit(i); } }
+    Small { text: "In order"; }
+    Chips { choices: Smart.orders; tall: 30px; picked(i) => { Smart.order(i); } }
+    Words { text: "Chosen from the songs played on this computer and the songs in your playlists, again each time it is opened."; size: 12; }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Primary { text: Over.yes; clicked => { Over.answer(true); } }
+        Pill { text: "Cancel"; clicked => { Over.answer(false); } }
+    }
+}
+
+component KeysDialog inherits VerticalLayout {
+    width: 460px;
+    spacing: 7px;
+    T { text: "Keyboard shortcuts"; size: 18; font-weight: 700; }
+    for pair in Over.keys: HorizontalLayout {
+        T { width: 270px; text: pair.left; size: 13; font-weight: pair.heading ? 600 : 400; color: pair.heading ? Look.accent : Look.text; }
+        T { text: pair.right; size: 13; color: Look.subtext; }
+    }
+    HorizontalLayout { alignment: end; padding-top: 6px; Primary { text: "Close"; clicked => { Over.answer(false); } } }
+}
+
+component DialogView inherits Rectangle {
+    background: #00000080;
+    TouchArea { clicked => { Over.answer(false); } }
+    Sheet {
+        width: inside.preferred-width;
+        height: min(inside.preferred-height, root.height - 40px);
+        TouchArea { }
+        Scroll {
+            inside := VerticalLayout {
+                padding: 20px;
+                if Over.dialog == "name" || Over.dialog == "sure": NameDialog { }
+                if Over.dialog == "smart": SmartDialog { }
+                if Over.dialog == "keys": KeysDialog { }
+            }
+        }
+    }
+}
+
+component Hint inherits Rectangle {
+    property <bool> shown;
+    property <string> words: Over.hint;
+    changed words => { self.shown = false; }
+    Timer { interval: 500ms; running: Over.hint != "" && !root.shown; triggered => { root.shown = true; } }
+    if root.shown && Over.hint != "": Sheet {
+        width: min(text.preferred-width, 300px) + 20px;
+        height: text.preferred-height + 12px;
+        border-radius: Look.corner(7px);
+        x: clamp(Over.hint-x - self.width / 2, 6px, max(6px, root.width - self.width - 6px));
+        y: Over.hint-y - self.height - 6px < 4px ? Over.hint-y + 44px : Over.hint-y - self.height - 6px;
+        text := Words { width: min(self.preferred-width, 300px); text: Over.hint; size: 12; color: Look.text; }
+    }
+}
+
+component Toasts inherits VerticalLayout {
+    alignment: end;
+    spacing: 6px;
+    for toast in Over.toasts: HorizontalLayout {
+        alignment: end;
+        Rectangle {
+            width: min(words.preferred-width, 360px) + 28px;
+            height: words.preferred-height + 20px;
+            background: Look.card;
+            border-width: 1px;
+            border-color: toast.bad ? Look.error : Look.line;
+            border-radius: Look.corner(10px);
+            accessible-role: text;
+            accessible-label: toast.text;
+            words := Words { width: min(self.preferred-width, 360px); text: toast.text; color: toast.bad ? Look.error : Look.text; }
+        }
+    }
+}
+
+export component Overlays inherits Rectangle {
+    Toasts {
+        x: parent.width - self.width - 20px;
+        y: 0;
+        width: 400px;
+        height: parent.height - (Player.top ? 20px : Player.tall + 16px);
+    }
+    if Over.pop != "": PopView { leaves: Over.pop == "volume" && Over.pop-hovers; }
+    if Over.dialog != "": DialogView { }
+    if Over.menu-open: MenuView { }
+    Hint { }
+}

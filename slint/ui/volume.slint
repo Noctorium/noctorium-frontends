@@ -1,0 +1,217 @@
+// The volume: the speaker in the player, what it opens, and the shapes it is drawn in.
+
+import { Look, T, Words, Icon, I } from "look.slint";
+import { Bridge, Now, Over, Volume, Shape } from "state.slint";
+import { Drawing, IconButton, Chip, Slider } from "widgets.slint";
+
+/// The volume in one of its shapes, dragged.
+export component VolumeFace inherits Rectangle {
+    in property <string> shape: Volume.shape;
+    property <bool> holding;
+    accessible-role: slider;
+    accessible-label: "Volume level";
+    accessible-value: round(Volume.level * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-action-increment => { Volume.notch(1); }
+    accessible-action-decrement => { Volume.notch(-1); }
+    pure function read(x: length, y: length) -> float {
+        return round(clamp(
+            root.shape == "VERTICAL" ? 1 - (y - 12px) / (root.height - 24px)
+            : root.shape == "DIAL" ? Volume.turned((x - root.width / 2) / 1px, (y - root.height / 2) / 1px)
+            : root.shape == "STEPS" ? ceil(x / root.width * 10) / 10
+            : root.shape == "PILL" ? x / root.width
+            : (x - 9px) / (root.width - 18px), 0, 1) * 100) / 100;
+    }
+    function hold(x: length, y: length) {
+        // Straight from one end of the dial to the other is a slip across the gap.
+        if !(root.shape == "DIAL" && Volume.held >= 0 && abs(Volume.held - root.read(x, y)) > 0.5) && Volume.held != root.read(x, y) {
+            Volume.held = root.read(x, y);
+            Volume.set(Volume.held);
+        }
+    }
+    if root.shape != "NUMBER": Drawing {
+        width: 100%;
+        height: 100%;
+        shapes: Volume.face(root.shape, root.width / 1px, root.height / 1px, Volume.level, touch.has-hover || root.holding, Look.rev);
+    }
+    if root.shape == "DIAL": T {
+        text: Now.muted ? "Muted" : round(Volume.level * 100);
+        size: Now.muted ? 16 : 24;
+        font-weight: 700;
+        color: Volume.text;
+        horizontal-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.shape != "NUMBER";
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                root.holding = true;
+                root.hold(self.mouse-x, self.mouse-y);
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.holding = false;
+                Volume.held = -1;
+            }
+        }
+        moved => { if root.holding { root.hold(self.mouse-x, self.mouse-y); } }
+        scroll-event(e) => {
+            if e.delta-y == 0 || !Volume.scroll { return reject; }
+            Volume.notch(e.delta-y > 0 ? 1 : -1);
+            return accept;
+        }
+    }
+    if root.shape == "NUMBER": HorizontalLayout {
+        alignment: center;
+        VerticalLayout { alignment: center; IconButton { icon: I.minus; side: 40px; hint: "Quieter"; quiet: Volume.subtext; strong: Volume.text; clicked => { Volume.notch(-1); } } }
+        T {
+            width: root.width - 90px;
+            text: Now.muted ? "Muted" : "\{round(Volume.level * 100)}%";
+            size: Now.muted ? 24 : 34;
+            font-weight: 700;
+            color: Volume.lit(Volume.level, Look.rev);
+            horizontal-alignment: center;
+        }
+        VerticalLayout { alignment: center; IconButton { icon: I.plus; side: 40px; hint: "Louder"; quiet: Volume.subtext; strong: Volume.text; clicked => { Volume.notch(1); } } }
+    }
+}
+
+export global Speaker {
+    out property <int> icon: Now.muted || Now.volume <= 0 ? I.mute : Now.volume < 0.5 ? I.volume-low : I.volume;
+}
+
+/// The speaker: opens the volume on a click or when pointed at, or mutes with a slider beside it, as chosen.
+export component VolumeButton inherits HorizontalLayout {
+    in property <length> side: 34px;
+    /// With the slider beside it whatever is chosen, for a window too small to open anything over.
+    in property <bool> beside: Volume.opens == "INLINE";
+    function open(hovers: bool) {
+        Over.pop-hovers = hovers;
+        Over.pop-x = speaker.absolute-position.x;
+        Over.pop-y = speaker.absolute-position.y;
+        Over.pop-w = speaker.width;
+        Over.pop-h = speaker.height;
+        Over.pop = "volume";
+    }
+    VerticalLayout {
+        alignment: center;
+        speaker := IconButton {
+            icon: Speaker.icon;
+            side: root.side;
+            active: Now.boost > 100;
+            hint: Over.pop != "" ? "" : Now.muted ? "Volume, muted" : Now.boost > 100 ? "Volume, boosted to \{Now.boost}%" : "Volume";
+            clicked => {
+                if root.beside || Volume.opens == "HOVER" { Bridge.send("mute"); }
+                else if Over.pop == "volume" { Over.pop = ""; }
+                else { root.open(false); }
+            }
+            menu => { root.open(false); }
+            notch(by) => { if Volume.scroll { Volume.notch(by); } }
+            changed has-hover => { if self.has-hover && Volume.opens == "HOVER" && !root.beside { root.open(true); } }
+        }
+    }
+    if root.beside: VerticalLayout {
+        alignment: center;
+        padding-left: 4px;
+        padding-right: 4px;
+        VolumeFace { width: 88px; height: 26px; shape: Volume.shape == "PILL" || Volume.shape == "STEPS" ? Volume.shape : "CARD"; }
+    }
+}
+
+component Rule inherits Rectangle { height: 1px; background: Look.line; }
+
+/// The speeds a song can be played at.
+export component Speeds inherits FlexboxLayout {
+    flex-wrap: wrap;
+    spacing: 6px;
+    for speed in [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]: Chip {
+        text: "\{speed}×";
+        tall: 28px;
+        on: abs(Now.speed - speed) < 0.01;
+        clicked => { Bridge.send-number("speed", "value", speed); }
+    }
+}
+
+/// What the speaker opens: the volume in its shape, mute, quick levels, the boost and the speed, whichever are wanted.
+export component VolumePop inherits VerticalLayout {
+    spacing: 8px;
+    width: 236px;
+    property <bool> plain: Volume.shape == "CARD" || Volume.shape == "PILL" || Volume.shape == "STEPS";
+    property <bool> own: Volume.style != "THEME";
+    T { text: "Volume"; size: 13; font-weight: 600; }
+    Rectangle {
+        background: root.own ? Volume.page : transparent;
+        border-radius: Look.corner(12px);
+        border-width: root.own ? 1px : 0px;
+        border-color: Volume.edge;
+        VerticalLayout {
+            padding: root.own ? 10px : 0px;
+            spacing: 8px;
+            if !root.plain: HorizontalLayout {
+                alignment: center;
+                VolumeFace {
+                    width: Volume.shape == "DIAL" ? 148px : Volume.shape == "VERTICAL" ? 44px : 200px;
+                    height: Volume.shape == "DIAL" ? 148px : Volume.shape == "VERTICAL" ? 160px : 64px;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                if Volume.mute || Now.muted: VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Speaker.icon;
+                        side: 32px;
+                        active: Now.muted;
+                        lit: Volume.accent;
+                        quiet: Volume.subtext;
+                        strong: Volume.text;
+                        hint: Now.muted ? "Unmute" : "Mute";
+                        clicked => { Bridge.send("mute"); }
+                    }
+                }
+                if root.plain: VolumeFace { height: Volume.shape == "CARD" ? 28px : 34px; horizontal-stretch: 1; }
+                if Volume.percentage && Volume.shape != "DIAL" && Volume.shape != "NUMBER": T {
+                    width: 46px;
+                    text: Now.muted ? "Muted" : "\{round(Volume.level * 100)}%";
+                    size: 12;
+                    color: Volume.subtext;
+                }
+            }
+        }
+    }
+    if Volume.quick: HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        for level in [25, 50, 75, 100]: Chip {
+            text: "\{level}%";
+            tall: 28px;
+            on: !Now.muted && round(Now.volume * 100) == level;
+            clicked => { Volume.set(level / 100); }
+        }
+    }
+    if Volume.boost || Now.boost > 100: VerticalLayout {
+        spacing: 8px;
+        Rule { }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Chip { icon: I.boost; text: "Boost"; tall: 30px; on: Now.boost > 100; clicked => { Bridge.send("boost"); } }
+            if Now.boost > 100: T { text: "\{Now.boost}%"; size: 12; color: Look.subtext; }
+        }
+        if Now.boost > 100: Slider {
+            name: "Boost";
+            least: 100;
+            most: 1000;
+            step: 10;
+            value: Now.boost;
+            moved(v) => { Volume.set-boost(v); }
+            chosen(v) => { Volume.set-boost(v); }
+        }
+        if Now.boost > 200: Words { text: "Mind your ears and your speakers."; size: 11; color: Look.error; }
+    }
+    if Volume.speed: VerticalLayout {
+        spacing: 8px;
+        Rule { }
+        Speeds { }
+    }
+}

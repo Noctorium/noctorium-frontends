@@ -1,0 +1,188 @@
+// The window: the rail down the left, the page beside it and the player bar, laid out as the desktop app lays them out.
+
+import { Look, Pictures, T, Words, Icon, Badge, Cover, Logo, Spinner, I } from "look.slint";
+import { Go, Now, Player, Volume, Over, Smart, Bridge, Rail, Home, Find, Lib, Kept, Line-up, Lyrics, Link-up, People, Room, Year, Set, Stage, Choice, List } from "state.slint";
+import { Press, Scroll, Empty, Typing } from "widgets.slint";
+import { PlayerBar, IslandBar, MiniPlayer } from "bars.slint";
+import { Panel, PanelSong } from "panel.slint";
+import { Overlays } from "over.slint";
+import { Pages } from "pages.slint";
+
+export { Look, Pictures, Go, Now, Player, Volume, Over, Smart, Bridge, Rail, Home, Find, Lib, Kept, Line-up, Lyrics, Link-up, People, Room, Year, Set, Stage, Typing }
+export { Song, List, Shelf, Choice, Shape, Shown, Toast, Line, Lyric, Pair, MenuLine, Rule, Job, Device, Person, Played, Leaf, Setting, Theme, Swatch, Flow } from "state.slint";
+
+/// One of the rail's pages, lit with the accent's wash when it is the page shown.
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <int> icon;
+    in property <bool> on;
+    in property <bool> compact;
+    callback clicked();
+    height: root.compact ? 34px : 52px;
+    Rectangle {
+        y: root.compact ? 1px : 3px;
+        height: parent.height - self.y * 2;
+        border-radius: Look.corner(11px);
+        background: root.on ? Look.accent.with-alpha(0.2) : Look.ink(touch.has-hover ? 0.06 : 0);
+        animate background { duration: Look.quick; }
+    }
+    Icon { x: 24px - self.width / 2; icon: root.icon; side: root.compact ? 20px : 24px; tint: root.on ? Look.accent : Look.subtext; }
+    T { x: 48px; width: parent.width - 52px; text: root.text; size: root.compact ? 14 : 16; font-weight: root.on ? 600 : 400; color: root.on ? Look.accent : Look.subtext; }
+    touch := Press { name: root.text; clicked => { root.clicked(); } }
+}
+
+component RailHeading inherits T {
+    size: 10;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: Look.subtext.with-alpha(0.6);
+}
+
+component RailList inherits Rectangle {
+    in property <List> list;
+    in property <bool> compact;
+    height: root.compact ? 26px : 36px;
+    border-radius: Look.corner(8px);
+    background: Look.ink(touch.has-hover ? 0.06 : 0);
+    animate background { duration: Look.quick; }
+    touch := Press { name: root.list.title; clicked => { Bridge.open-list(root.list.key); } menu(x, y) => { Bridge.list-menu(root.list.key, x, y); } }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 9px;
+        VerticalLayout { alignment: center; Cover { width: root.compact ? 18px : 22px; height: self.width; radius: 5px; url: root.list.cover; fallback: root.list.liked ? I.heart-filled : I.queue; } }
+        T { text: root.list.title; size: root.compact ? 12 : 13; color: Look.subtext; horizontal-stretch: 1; min-width: 20px; }
+        if root.list.pinned: VerticalLayout { alignment: center; Icon { icon: I.pin; side: 12px; tint: Look.subtext.with-alpha(0.7); } }
+        VerticalLayout { alignment: center; Badge { provider: root.list.provider; side: 14px; } }
+    }
+}
+
+component RailView inherits Rectangle {
+    background: Look.page;
+    width: 196px;
+    property <bool> compact: self.height - 30px < 640px;
+    VerticalLayout {
+        y: 0;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 18px;
+        padding-bottom: 12px;
+        HorizontalLayout {
+            spacing: 9px;
+            height: 34px;
+            Logo { side: 34px; }
+            T { text: "Noctorium"; size: 19; font-weight: 700; horizontal-stretch: 1; }
+        }
+        Rectangle { height: root.compact ? 14px : 24px; }
+        for item in Rail.top: NavItem { text: item.title; icon: item.icon; on: item.on; compact: root.compact; clicked => { Go.to(item.about.to-float()); } }
+        Rectangle { height: root.compact ? 10px : 18px; }
+        HorizontalLayout { padding-left: 12px; padding-bottom: 6px; RailHeading { text: "PLAYING"; } }
+        for item in Rail.playing: NavItem { text: item.title; icon: item.icon; on: item.on; compact: root.compact; clicked => { Go.to(item.about.to-float()); } }
+        if Rail.show-lists: Rectangle { height: root.compact ? 10px : 18px; }
+        if Rail.show-lists: HorizontalLayout { padding-left: 12px; padding-bottom: 6px; RailHeading { text: "PLAYLISTS"; } }
+        if Rail.show-lists: Scroll {
+            vertical-stretch: 1;
+            min-height: 0;
+            for list in Rail.lists: RailList { list: list; compact: root.compact; }
+            if Rail.loading && Rail.lists.length == 0: T { text: "   Loading…"; size: 12; color: Look.subtext; }
+        }
+        if !Rail.show-lists: Rectangle { vertical-stretch: 1; min-height: 0; }
+        if Rail.settings-here: NavItem { text: "Settings"; icon: I.settings; on: Go.page == Go.settings; compact: root.compact; clicked => { Go.to(Go.settings); } }
+    }
+}
+
+export component AppWindow inherits Window {
+    in property <string> name: "Noctorium";
+    title: root.name;
+    icon: @image-url("../assets/noctorium-window.png");
+    preferred-width: 1240px;
+    preferred-height: 800px;
+    min-width: 860px;
+    min-height: 560px;
+    background: Look.page;
+    default-font-family: Look.font;
+
+    /// The keys go to the window's shortcuts again, and to nothing being written.
+    public function take-keys() { scope.focus(); }
+    public function copy(text: string) {
+        board.text = text;
+        board.select-all();
+        board.copy();
+        board.text = "";
+    }
+    public function paste() {
+        board.text = "";
+        board.paste();
+        Bridge.pasted(board.text);
+        board.text = "";
+    }
+    public function browse(url: string) { Platform.open-url(url); }
+    property <string> seen: "\{Go.page} \{Go.panel} \{Go.panel-open ? 1 : 0} \{Go.side-open ? 1 : 0} \{Stage.sound-shown ? 1 : 0} \{Lyrics.watching}";
+    changed seen => { Bridge.looked(); }
+    /// Another page: at its top, fading in.
+    in property <int> turned;
+    property <float> came: 1;
+    property <int> let-go: Typing.let-go;
+    changed let-go => { scope.focus(); }
+    init => { scope.focus(); }
+
+    board := TextInput { x: -100px; width: 10px; height: 10px; visible: false; single-line: false; }
+
+    scope := FocusScope {
+        focus-on-click: false;
+        capture-key-pressed(e) => {
+            if Bridge.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt, e.modifiers.meta, Typing.fields > 0, e.repeat) { return accept; }
+            return reject;
+        }
+
+        HorizontalLayout {
+            RailView { }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                if Player.top && !Player.floats: PlayerBar { }
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    area := Rectangle {
+                        horizontal-stretch: 1;
+                        clip: true;
+                        if !Go.connected: VerticalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            HorizontalLayout { alignment: center; Spinner { side: 26px; } }
+                            T { text: "Waiting for Noctorium…"; size: 18; font-weight: 700; horizontal-alignment: center; }
+                            T { text: "This window shows Noctorium, which plays. It connects again by itself."; color: Look.subtext; horizontal-alignment: center; }
+                        }
+                        if Go.connected: Pages { }
+                        if Player.floats && Go.connected && Player.style != "ISLAND": PlayerBar { y: Player.top ? 0px : parent.height - self.height; }
+                        if Player.floats && Go.connected && Player.style == "ISLAND": IslandBar { y: Player.top ? 0px : parent.height - self.height; }
+                    }
+                    if Go.side-open && Go.page != Go.now && Go.connected: Rectangle {
+                        width: 340px;
+                        background: Look.panel;
+                        VerticalLayout {
+                            padding: 18px;
+                            if Now.has: PanelSong { }
+                            if Now.has: Panel { vertical-stretch: 1; }
+                            if !Now.has: Empty { title: "Nothing playing"; line: "Choose a song, and what follows it shows here."; }
+                            if !Now.has: Rectangle { vertical-stretch: 1; }
+                        }
+                    }
+                }
+                if !Player.top && !Player.floats: PlayerBar { }
+            }
+        }
+    }
+    Overlays { }
+}
+
+/// The player over the other windows.
+export component MiniWindow inherits Window {
+    title: "Noctorium — mini player";
+    icon: @image-url("../assets/noctorium-window.png");
+    always-on-top: true;
+    width: 400px;
+    height: 140px;
+    background: Look.page;
+    default-font-family: Look.font;
+    MiniPlayer { }
+}

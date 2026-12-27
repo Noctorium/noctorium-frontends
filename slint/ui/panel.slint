@@ -1,0 +1,163 @@
+// Up next and the lyrics: beside Now playing, and beside the other pages from the bar's buttons.
+
+import { Look, T, Words, Icon, Cover, Spinner, I } from "look.slint";
+import { Bridge, Go, Now, Line-up, Lyrics } from "state.slint";
+import { Press, Chip, Pill, IconButton, Scroll, SmallRow } from "widgets.slint";
+
+/// The lyrics: the source, then the lines, the page gliding to the one sung; a timed line seeks there.
+export component LyricsView inherits VerticalLayout {
+    in property <float> size: 18;
+    spacing: 10px;
+    init => { Lyrics.watching += 1; }
+    if Lyrics.found == 0: HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        VerticalLayout { alignment: center; Spinner { side: 18px; } }
+        T { text: "Finding the lyrics…"; color: Look.subtext; }
+    }
+    if Lyrics.found == 1 && Lyrics.sources.length > 1: FlexboxLayout {
+        flex-wrap: wrap;
+        spacing: 6px;
+        for source in Lyrics.sources: Chip {
+            text: source.name;
+            on: source.on;
+            tall: 28px;
+            clicked => { Bridge.send-text("lyricsProvider", "provider", source.provider); }
+        }
+    }
+    if Lyrics.found == 2: VerticalLayout {
+        spacing: 10px;
+        alignment: start;
+        Words { text: Lyrics.message; }
+        HorizontalLayout { alignment: start; Pill { text: "Look again"; clicked => { Lyrics.look-again(); } } }
+    }
+    if Lyrics.found == 1: scroll := Scroll {
+        vertical-stretch: 1;
+        property <int> jump;
+        property <string> song: Now.song.key;
+        changed song => { settle.running = true; self.to(0px); }
+        // The lines have to be laid out before the one sung can be gone to.
+        settle := Timer { interval: 90ms; running: true; triggered => { self.running = false; scroll.jump += 1; } }
+        Rectangle { height: 8px; }
+        for line[i] in Lyrics.lines: row := Rectangle {
+            property <bool> lit: Lyrics.now == i;
+            property <int> jump: scroll.jump;
+            property <float> quiet: Lyrics.now < 0 && !Lyrics.synced ? 0.88 : i < Lyrics.now ? 0.34 : 0.55;
+            function centre(gliding: bool) {
+                if self.lit { scroll.glide-to(self.y + self.height / 2 - scroll.seen / 2, gliding); }
+            }
+            changed lit => { self.centre(true); }
+            changed jump => { self.centre(false); }
+            height: words.preferred-height + Look.size(root.size * 0.7);
+            // Always the same weight and size, so that lines never move under the one being sung.
+            words := Words {
+                x: 2px;
+                width: parent.width - 14px;
+                text: line.text;
+                size: root.size;
+                font-weight: 600;
+                color: Look.ink(row.lit ? 1 : row.quiet);
+                animate color { duration: Look.moving ? 300ms : 0ms; }
+            }
+            if line.timed: Press { name: line.text; clicked => { Bridge.send-number("seek", "positionMs", line.start); } }
+        }
+        if Lyrics.by != "": Words { text: Lyrics.by; size: 11; color: Look.faint; }
+        Rectangle { height: 10px; }
+    }
+}
+
+/// What plays after this song: a click jumps there.
+component UpNext inherits VerticalLayout {
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        T { text: "Queue"; size: 15; font-weight: 700; }
+        if Now.index >= 0: T { text: "\{Now.index + 1} of \{Now.queued}"; size: 12; color: Look.ink(0.6); }
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Chip { icon: I.shuffle; text: "Shuffle"; on: Now.shuffle; tall: 30px; clicked => { Bridge.send("shuffle"); } }
+        Chip { icon: I.infinity; text: "Autoplay"; on: Line-up.autoplay; tall: 30px; clicked => { Bridge.send-flag("autoplay", "on", !Line-up.autoplay); } }
+        Chip { icon: I.delete; text: "Clear"; tall: 30px; clicked => { Bridge.send("clearUpcoming"); } }
+    }
+    scroll := Scroll {
+        vertical-stretch: 1;
+        if Line-up.next.length == 0 && Line-up.suggestions.length == 0: Words { text: "Nothing after this song."; }
+        rows := Rectangle {
+            height: Line-up.next.length * 52px;
+            property <int> first: clamp(floor((scroll.top - self.y) / 52px), 0, max(0, Line-up.next.length - 1));
+            property <int> count: clamp(ceil(scroll.seen / 52px) + 1, 0, Line-up.next.length - self.first);
+            for n in rows.count: SmallRow {
+                property <int> i: rows.first + n;
+                y: self.i * 52px;
+                song: Line-up.next[self.i];
+                list: "queue";
+                index: Line-up.first + self.i;
+                clicked => { Bridge.send-number("jump", "index", Line-up.first + self.i); }
+            }
+        }
+        if Line-up.suggestions.length > 0: HorizontalLayout {
+            padding-top: 12px;
+            padding-bottom: 6px;
+            spacing: 6px;
+            alignment: start;
+            T { text: Line-up.from-short; size: 13; font-weight: 600; color: Look.ink(0.66); }
+            IconButton { icon: I.refresh; side: 28px; hint: "Other songs"; clicked => { Bridge.send("refreshSuggestions"); } }
+        }
+        for song[i] in Line-up.suggestions: SmallRow {
+            song: song;
+            list: "suggestions";
+            index: i;
+            // Only the first can be played as a suggestion; any other is played as a song picked here.
+            clicked => { if i == 0 { Bridge.send("playSuggestion"); } else { Bridge.play("suggestions", i); } }
+        }
+    }
+}
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <int> which;
+    property <bool> on: Go.panel == root.which;
+    width: words.preferred-width + 4px;
+    height: words.preferred-height + 12px;
+    horizontal-stretch: 0;
+    words := T {
+        y: 4px;
+        text: root.text;
+        size: 15;
+        font-weight: 600;
+        overflow: clip;
+        color: Look.ink(root.on || touch.has-hover ? 1 : 0.55);
+        animate color { duration: Look.quick; }
+    }
+    if root.on: Rectangle { y: parent.height - 3px; height: 3px; border-radius: 1.5px; background: Look.accent; }
+    touch := Press { name: root.text; clicked => { Go.panel = root.which; } }
+}
+
+/// Up next or the lyrics, under their two tabs.
+export component Panel inherits VerticalLayout {
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 20px;
+        alignment: start;
+        Tab { text: "Up next"; which: 0; }
+        Tab { text: "Lyrics"; which: 1; }
+    }
+    if Go.panel == 0: UpNext { vertical-stretch: 1; }
+    if Go.panel == 1: LyricsView { vertical-stretch: 1; }
+}
+
+/// The song's cover at the head of the panel, for pages without it.
+export component PanelSong inherits HorizontalLayout {
+    spacing: 14px;
+    padding-bottom: 12px;
+    Cover { width: 44px; height: 44px; radius: 8px; url: Now.song.cover; }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        T { text: Now.song.title; size: 14; font-weight: 600; }
+        T { text: Now.song.line; size: 12; color: Look.ink(0.62); }
+    }
+}

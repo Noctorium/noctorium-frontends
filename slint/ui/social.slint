@@ -1,0 +1,202 @@
+// Your Noctorium account, the people on it, and listening together. Signing in, passwords and two-step codes stay in
+// Noctorium's own window.
+
+import { Look, T, Words, Cover, Face, Spinner, I } from "look.slint";
+import { Bridge, Go, Player, People, Room, Person } from "state.slint";
+import { Chip, Pill, Primary, Switch, Field, Written, Title, Heading, Empty, Scroll } from "widgets.slint";
+
+/// A card across the page: what it is on the left, and what can be done on the right.
+export component Row inherits VerticalLayout {
+    in property <string> title;
+    in property <string> line;
+    in property <bool> pictured;
+    in property <string> face;
+    in property <string> letter;
+    in property <string> cover;
+    padding-bottom: 10px;
+    HorizontalLayout {
+        alignment: start;
+        Rectangle {
+            width: min(820px, root.width);
+            background: Look.card;
+            border-radius: Look.corner(14px);
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 14px;
+                if root.pictured: VerticalLayout { alignment: center; Face { side: 40px; url: root.face; letter: root.letter; } }
+                if root.cover != "": VerticalLayout { alignment: center; Cover { width: 40px; height: 40px; radius: 7px; url: root.cover; } }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    spacing: 3px;
+                    min-width: 160px;
+                    T { text: root.title; size: 14; font-weight: 600; }
+                    if root.line != "": Words { text: root.line; size: 12; }
+                }
+                VerticalLayout { alignment: center; HorizontalLayout { spacing: 8px; @children } }
+            }
+        }
+    }
+}
+
+component Body inherits VerticalLayout {
+    padding-left: 16px;
+    padding-right: 32px;
+    padding-top: 28px + (Player.floats && Player.top ? Player.tall : 0px);
+    padding-bottom: 36px + Go.foot;
+}
+
+component PersonRow inherits Row {
+    in property <Person> person;
+    in property <bool> opened;
+    title: root.person.name;
+    line: root.person.line;
+    pictured: true;
+    face: root.person.face;
+    letter: root.person.letter;
+    if root.person.following: Pill { text: root.person.follow; clicked => { Bridge.send-text("personFollow", "username", root.person.username); } }
+    if !root.person.following: Primary { text: root.person.follow; clicked => { Bridge.send-text("personFollow", "username", root.person.username); } }
+    if root.person.follows-you: Pill { text: "Remove follower"; hint: "They stop following you"; clicked => { Bridge.send-text("personRemove", "username", root.person.username); } }
+    Pill { text: root.opened ? "Close" : "Open"; clicked => { Bridge.send-text(root.opened ? "personClose" : "personOpen", "username", root.person.username); } }
+}
+
+/// The people found or listed, and the one opened with what they listen to.
+export component PeopleFound inherits VerticalLayout {
+    if People.error != "": Words { text: People.error; color: Look.error; }
+    if People.opened: PersonRow { person: People.open; opened: true; }
+    // What they play now and played last, where they let it be seen; asked again every 15 seconds.
+    Timer { interval: 15s; running: People.opened && Go.awake; triggered => { Bridge.send-text("personOpen", "username", People.open.username); } }
+    if People.opened && People.closed != "": Words { text: People.closed; }
+    if People.opened && People.plays-now: Row {
+        title: People.now-title;
+        line: People.now-line;
+        cover: People.now-cover;
+        Pill { text: "Play it here"; clicked => { People.play-here(); } }
+    }
+    if People.opened && People.played.length > 0: T { text: "Recently played"; size: 13; font-weight: 600; height: 24px; }
+    for play in People.played: T { text: play.text; size: 13; color: Look.subtext; height: 20px; }
+    if People.opened: Rectangle { height: 14px; }
+    if People.loading: HorizontalLayout { alignment: start; Spinner { } }
+    if !People.loading && People.found.length == 0 && People.error == "": Words { text: People.nobody; }
+    for person in People.found: PersonRow { person: person; }
+}
+
+component SignIn inherits Row {
+    Primary { text: "Sign in in Noctorium"; clicked => { Bridge.send-text("showWindow", "page", "account"); } }
+}
+
+export component AccountPage inherits Scroll {
+    // The list is asked for when the page is opened, as the web page asks for it.
+    init => { if People.signed-in { Bridge.send-text("peopleList", "list", "friends"); } }
+    Body {
+        Title { text: "Your account"; }
+        Words { text: "What you listen to, on every device you sign in on."; }
+        Rectangle { height: 14px; }
+        if !People.signed-in: SignIn { title: "Not signed in"; line: "A Noctorium account keeps your stats, likes and people together. Signing in happens in Noctorium's own window."; }
+        if People.signed-in: Row {
+            title: People.name;
+            line: People.line;
+            pictured: true;
+            face: People.face;
+            letter: People.letter;
+            Pill { text: "Manage in Noctorium"; hint: "Its picture, password, two-step sign-in and signing out"; clicked => { Bridge.send-text("showWindow", "page", "account"); } }
+        }
+        if People.signed-in && People.profile-error != "": Words { text: People.profile-error; color: Look.error; }
+        if People.signed-in: Row {
+            title: "Name";
+            line: "What people see.";
+            Written { wide: 200px; now: People.name; hint: "Your name"; button: "Save"; given(v) => { People.profile("name", v); } }
+        }
+        if People.signed-in && People.username != "": Row {
+            title: "Username";
+            line: "How people find you.";
+            Written { wide: 200px; now: People.username; hint: "Username"; button: "Save"; given(v) => { People.profile("username", v); } }
+        }
+        if People.signed-in && People.username != "": Row {
+            title: "Private profile";
+            line: People.private ? "Only friends see the rest of your profile. People can still find you." : "Public: everyone on Noctorium sees your profile.";
+            Switch { name: "Private profile"; on: People.private; toggled => { People.profile("privacy", People.private ? "false" : "true"); } }
+        }
+        if People.signed-in && People.username != "": VerticalLayout {
+            padding-top: 14px;
+            Heading { text: "People"; line: "Follow each other and you are friends."; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Field { width: 320px; text <=> People.text; hint: "Find people by @username or name"; most: 60; typed(v) => { People.typed(v); } }
+                if !People.searching: VerticalLayout { alignment: center; HorizontalLayout { spacing: 8px; for list in People.lists: Chip { text: list.title; on: list.on; clicked => { People.text = ""; Bridge.send-text("peopleList", "list", list.name); } } } }
+            }
+            Rectangle { height: 14px; }
+            PeopleFound { }
+        }
+    }
+}
+
+export component TogetherPage inherits Scroll {
+    Body {
+        Title { text: "Listen together"; }
+        Words { text: Room.says; }
+        Rectangle { height: 14px; }
+        if Room.message != "": Words { text: Room.message; color: Look.accent; }
+        if Room.message != "": Rectangle { height: 10px; }
+        if Room.code == "" && !People.signed-in: SignIn { title: "Sign in to listen together"; line: "Rooms are for people with a Noctorium account."; }
+        if Room.code == "" && People.signed-in: Row {
+            title: "Start a room";
+            line: "What is playing now comes with you.";
+            if Room.busy: Spinner { }
+            if !Room.busy: Primary { text: "Start"; clicked => { Bridge.send("startRoom"); } }
+        }
+        if Room.code == "" && People.signed-in: Row {
+            title: "Join a room";
+            line: "Its code, or its link.";
+            Written { wide: 200px; hint: "Room code or link"; button: "Join"; given(v) => { if !Room.busy { Bridge.send-text("joinRoom", "code", v); } } }
+        }
+        if Room.code != "": Row {
+            title: Room.code;
+            line: "The room's code";
+            if Room.link != "": Primary { text: "Copy link"; clicked => { Bridge.copy(Room.link); } }
+            Pill { text: "Leave"; clicked => { Bridge.send("leaveRoom"); } }
+        }
+        if Room.code != "" && Room.host: Row {
+            title: "Everyone has the controls";
+            line: "Off: only you can play, pause and skip. Anyone can still add songs.";
+            Switch { name: "Everyone has the controls"; on: Room.everyone; toggled => { Bridge.send-flag("roomForEveryone", "on", !Room.everyone); } }
+        }
+        if Room.code != "" && Room.host: Row {
+            title: "Party";
+            line: "Friends with a Noctorium account add songs from their phone's browser, no app needed.";
+            Switch { name: "Party"; on: Room.party; toggled => { Bridge.send-flag("roomParty", "on", !Room.party); } }
+        }
+        if Room.party-link != "": HorizontalLayout {
+            spacing: 20px;
+            alignment: start;
+            padding-bottom: 14px;
+            Rectangle {
+                width: 168px;
+                height: 168px;
+                border-radius: 8px;
+                background: white;
+                // Whole pixels to a square, or thin light lines show between them.
+                Image {
+                    property <length> square: floor(parent.width / 1phx / (Room.qr.width + 6)) * 1phx;
+                    width: self.square * Room.qr.width;
+                    height: self.width;
+                    source: Room.qr;
+                    image-fit: fill;
+                    image-rendering: pixelated;
+                    accessible-role: image;
+                    accessible-label: "QR code for the party's page";
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                T { text: "Scan to add songs"; size: 15; font-weight: 600; }
+                T { text: Room.party-line; color: Look.subtext; }
+            }
+        }
+        if Room.code != "": Heading { text: "Listening"; }
+        if Room.code != "" && Room.members.length == 0: Empty { title: "Nobody yet"; line: "Send them the link."; }
+        for member in Room.members: Row { title: member.name; line: member.host ? "Host" : ""; pictured: true; face: member.face; letter: member.letter; }
+    }
+}

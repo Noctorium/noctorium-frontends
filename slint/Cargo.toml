@@ -1,0 +1,57 @@
+[package]
+name = "noctorium-slint"
+version = "1.2.0"
+edition = "2021"
+rust-version = "1.95"
+description = "Noctorium Slint: a front-end of Noctorium, its screens drawn with Slint"
+license = "GPL-3.0-only"
+repository = "https://github.com/Noctorium/noctorium-frontends"
+publish = false
+default-run = "noctorium-slint"
+
+# One library and a thin program: the library is the window, so the tests reach it.
+[lib]
+name = "noctorium_slint"
+path = "src/lib.rs"
+
+[[bin]]
+name = "noctorium-slint"
+path = "src/main.rs"
+
+[dependencies]
+# The window. Slint is GPL-3.0 here, as Noctorium is. OpenGL through FemtoVG, and Slint's own software drawing where a
+# computer has none.
+slint = { version = "~1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "software-renderer-path", "accessibility", "unstable-winit-030", "unstable-fontique-012"] }
+# Noctorium's wire: the /api/live connection, its parts as types, the state they make, and what every desktop
+# front-end in Rust shares.
+noctorium-client = { path = "../client", features = ["desktop"] }
+serde_json = "1"
+# Covers, the chosen typeface and the year, fetched off the drawing thread.
+ehttp = "0.5"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# A party's page as a QR code: one small file with no dependencies of its own.
+qrcodegen = "1.8"
+# The hour on the listener's own clock, for Home's greeting.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+# The window driven without a screen.
+i-slint-backend-testing = "~1.19.1"
+
+[target."cfg(windows)".dependencies]
+# The message box for a window that cannot open.
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+slint-build = "~1.19.1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# Covers and icons are made here: slow enough unoptimised to keep the tests waiting.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.resvg]
+opt-level = 3

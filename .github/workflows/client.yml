@@ -27,10 +27,11 @@ jobs:
           repository: Noctorium/Noctorium-Base
           path: base
           sparse-checkout: web/fixtures
-      - run: cargo test
+      # With what the desktop front-ends share, too.
+      - run: cargo test --all-features
         env:
           NOCTORIUM_FIXTURES: ${{ github.workspace }}/base/web/fixtures
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets --all-features -- -D warnings
       # Tauri's screens use the types in WebAssembly, without the connection.
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo clippy --no-default-features --target wasm32-unknown-unknown -- -D warnings

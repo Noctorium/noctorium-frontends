@@ -1,0 +1,679 @@
+// The pages, each after its counterpart in the desktop app, drawn from Noctorium's state alone.
+
+import { Look, T, Words, Icon, Badge, Cover, Face, Spinner, I } from "look.slint";
+import { Bridge, Go, Now, Player, Home, Find, Lib, Kept, Line-up, Link-up, Year, Song, List, Shelf, Job } from "state.slint";
+import { Press, IconButton, Chip, Chips, Pill, Primary, Switch, Field, Progress, Title, Heading, Empty, Scroll, Sideways, SongList, SongRow, SmallRow, ListCard, ShelfView } from "widgets.slint";
+import { NowPlaying } from "now.slint";
+import { SettingsPage } from "settings.slint";
+import { AccountPage, TogetherPage, PeopleFound } from "social.slint";
+
+/// What a page's writing lies in: its margins, and the room a floating bar takes.
+component Body inherits VerticalLayout {
+    in property <length> head: 28px;
+    padding-left: 16px;
+    padding-right: 32px;
+    padding-top: root.head + (Player.floats && Player.top ? Player.tall : 0px);
+    padding-bottom: 36px + Go.foot;
+}
+
+component Gap inherits Rectangle { in property <length> h; height: root.h; }
+
+/// A page's title and the line under it.
+component PageHeading inherits VerticalLayout {
+    in property <string> title;
+    in property <string> line;
+    spacing: 4px;
+    Title { text: root.title; }
+    if root.line != "": Words { text: root.line; }
+}
+
+component Back inherits HorizontalLayout { callback clicked(); alignment: start; padding-bottom: 6px; IconButton { icon: I.back; side: 40px; hint: "Back"; clicked => { root.clicked(); } } }
+
+component Waiting inherits HorizontalLayout { alignment: start; padding-top: 20px; Spinner { } }
+
+/// Cards that wrap over as many rows as they need.
+component CardGrid inherits FlexboxLayout {
+    in property <[List]> lists;
+    flex-wrap: wrap;
+    spacing-horizontal: 16px;
+    spacing-vertical: 20px;
+    for list in root.lists: ListCard { list: list; badge: true; }
+}
+
+// ------------------------------------------------------------------------------------------------------------ Home
+
+component HomePage inherits Scroll {
+    at <=> Go.top-home;
+    Body {
+        HorizontalLayout {
+            spacing: 4px;
+            Title { text: Home.greeting; horizontal-stretch: 1; }
+            if Home.season: VerticalLayout { alignment: center; padding-right: 6px; Pill { icon: I.insights; text: "Your year"; tall: 34px; fill: Look.wash(0.3); ink: Look.accent; clicked => { Go.to(Go.year); } } }
+            VerticalLayout { alignment: center; IconButton { icon: I.refresh; side: 40px; hint: "Refresh"; clicked => { Bridge.send("refreshHome"); } } }
+            if Home.settings-here: VerticalLayout { alignment: center; IconButton { icon: I.settings; side: 40px; hint: "Settings"; clicked => { Go.to(Go.settings); } } }
+            VerticalLayout {
+                alignment: center;
+                padding-left: 6px;
+                me := Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    Face { side: 36px; url: Home.face; letter: Home.letter; }
+                    if who.has-hover: Rectangle { border-radius: 18px; border-width: 2px; border-color: Look.accent; }
+                    who := Press { name: "Your account"; clicked => { Bridge.menu("home", me.absolute-position.x - 150px, me.absolute-position.y + 42px); } }
+                }
+            }
+        }
+        Gap { h: 12px; }
+        Chips { choices: Home.filters; picked(i) => { Bridge.send-text("filter", "filter", Home.filters[i].name); } }
+        Gap { h: 8px; }
+        // Mood radio: the chip of the radio playing now is the chosen one.
+        Chips { choices: Home.moods; tall: 32px; picked(i) => { Bridge.send-text("moodRadio", "mood", Home.moods[i].name); } }
+        if Home.mood != "": T { text: Home.mood; size: 12; color: Look.accent; height: 24px; }
+        Gap { h: 20px; }
+        if Home.error != "": Words { text: Home.error; color: Look.error; }
+        for shelf in Home.shelves: ShelfView { shelf: shelf; list: "home:" + shelf.id; }
+        if Home.loading && Home.shelves.length == 0: Waiting { }
+        if !Home.loading && Home.shelves.length == 0: Empty { title: "Nothing here yet"; line: "Sign in to a service in Noctorium, or search for something to play."; }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------- Search
+
+component SearchPage inherits Scroll {
+    at <=> Go.top-search;
+    Body {
+        HorizontalLayout {
+            spacing: 22px;
+            alignment: start;
+            Title { text: "Search"; overflow: clip; }
+            VerticalLayout { alignment: center; HorizontalLayout { spacing: 8px; for kind in Find.kinds: Chip { text: kind.title; on: kind.on; clicked => { Bridge.send-text("searchKind", "kind", kind.name); } } } }
+        }
+        Gap { h: 18px; }
+        box := Field {
+            property <int> caret: Find.caret;
+            changed caret => { self.take-caret(); }
+            init => { if Find.caret-wanted { Find.caret-wanted = false; self.take-caret(); } }
+            text <=> Find.text;
+            hint: Find.hint;
+            name: "Search";
+            icon: I.search;
+            pad: 14px;
+            border-radius: Look.corner(16px);
+            typed(text) => { Find.typed(text); }
+            entered(text) => { Find.entered(text); }
+        }
+        Gap { h: 12px; }
+        // A line of the words is looked for in YouTube Music, whatever service is chosen.
+        if Find.kind != "LYRICS" && Find.kind != "USERS": Sideways {
+            HorizontalLayout { spacing: 8px; for mode in Find.modes: Chip { text: mode.title; on: mode.on; clicked => { Bridge.send-text("searchMode", "mode", mode.name); } } }
+        }
+        if Find.kind == "USERS": PeopleFound { }
+        if Find.kind != "USERS": VerticalLayout {
+            padding-top: 18px;
+            if Find.loading: Progress { unsure: true; height: 3px; }
+            if !Find.asked: VerticalLayout {
+                padding-top: 90px;
+                spacing: 6px;
+                HorizontalLayout { alignment: center; Icon { icon: I.sparkle; side: 44px; tint: Look.accent; } }
+                T { text: Find.nothing; size: 20; font-weight: 700; horizontal-alignment: center; }
+                Words { text: Find.nothing-line; horizontal-alignment: center; }
+            }
+        }
+        if Find.asked && Find.kind != "USERS" && Find.grid && Find.lists.length > 0: VerticalLayout {
+            spacing: 8px;
+            T { text: Find.from; size: 12; color: Look.subtext; }
+            CardGrid { lists: Find.lists; }
+        }
+        if Find.asked && Find.kind != "USERS" && !Find.grid && Find.lists.length > 0: VerticalLayout {
+            Heading { text: Find.lists-title; line: Find.from; }
+            Sideways { fade: 172px; HorizontalLayout { spacing: 16px; for list in Find.lists: ListCard { list: list; badge: true; } } }
+            Gap { h: 22px; }
+        }
+        // By service, as the Hybrid search's answer is: each service's songs under its name.
+        if Find.asked && Find.kind != "USERS": VerticalLayout {
+            for shelf in Find.songs: VerticalLayout {
+                spacing: 7px;
+                padding-bottom: 21px;
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    VerticalLayout { alignment: center; Badge { provider: shelf.provider; side: 18px; } }
+                    T { text: shelf.title; size: 19; font-weight: 700; }
+                }
+                for song[i] in shelf.songs: SongRow { song: song; list: shelf.id; index: i; }
+            }
+            if Find.none != "": Words { text: Find.none; }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------------ Paste link
+
+/// The box a link goes in, with a button that pastes into it.
+component LinkBox inherits HorizontalLayout {
+    in property <string> hint;
+    in property <string> action;
+    spacing: 10px;
+    box := Field {
+        horizontal-stretch: 1;
+        text <=> Kept.link;
+        hint: root.hint;
+        name: "Link";
+        icon: I.link;
+        pad: 14px;
+        border-radius: Look.corner(14px);
+        typed(text) => { Bridge.typed-link(text, root.action); }
+        entered(text) => { Bridge.link(text, root.action); }
+    }
+    VerticalLayout { alignment: center; Pill { text: "Paste"; fill: Look.wash(0.3); tall: box.height; clicked => { box.paste(); Bridge.link(Kept.link, root.action); } } }
+}
+
+/// What came of the link pasted last.
+component LinkSays inherits HorizontalLayout {
+    alignment: start;
+    spacing: 8px;
+    padding-top: 16px;
+    if Kept.link-busy: Spinner { side: 18px; }
+    T { text: Kept.link-says; color: Kept.link-bad ? Look.error : Look.subtext; }
+}
+
+component LinkPage inherits Scroll {
+    Body {
+        PageHeading { title: "Paste a link"; line: "A song, an album or a playlist from YouTube Music, YouTube, SoundCloud, Bandcamp, Spotify, Apple Music, Deezer or Tidal. It plays as soon as it is pasted."; }
+        Gap { h: 16px; }
+        LinkBox { hint: "https://music.youtube.com/watch?v=…"; action: "PLAY"; }
+        if Kept.link != "": HorizontalLayout {
+            padding-top: 12px;
+            spacing: 8px;
+            alignment: start;
+            Primary { text: "Play"; clicked => { Bridge.link(Kept.link, "PLAY"); } }
+            Pill { text: "Add to queue"; clicked => { Bridge.link(Kept.link, "QUEUE"); } }
+            Pill { text: "Download"; clicked => { Bridge.link(Kept.link, "DOWNLOAD"); } }
+            Pill { text: "Save to Library"; clicked => { Bridge.link(Kept.link, "SAVE"); } }
+        }
+        if Kept.link-says != "": LinkSays { }
+    }
+}
+
+// --------------------------------------------------------------------------------------------------------- Library
+
+/// A service's liked songs: the heart on the accent's wash.
+component LikedCard inherits Rectangle {
+    in property <List> list;
+    width: 260px;
+    height: 92px;
+    border-radius: Look.corner(16px);
+    background: Look.wash(touch.has-hover ? 0.42 : 0.3);
+    Icon { x: 18px; icon: I.heart-filled; side: 44px; tint: Look.accent; }
+    VerticalLayout {
+        x: 76px;
+        width: parent.width - 88px;
+        alignment: center;
+        spacing: 4px;
+        T { text: root.list.title; size: 16; font-weight: 700; }
+        T { text: root.list.line; size: 12; color: Look.subtext; }
+    }
+    touch := Press { name: root.list.title; clicked => { Bridge.open-list(root.list.key); } menu(x, y) => { Bridge.list-menu(root.list.key, x, y); } }
+}
+
+/// A playlist in the Library's list, with its pin.
+component ListRow inherits Rectangle {
+    in property <List> list;
+    height: 64px;
+    border-radius: Look.corner(14px);
+    background: touch.has-hover ? Look.raised : Look.card.with-alpha(0.7);
+    animate background { duration: Look.quick; }
+    touch := Press { name: root.list.title; clicked => { Bridge.open-list(root.list.key); } menu(x, y) => { Bridge.list-menu(root.list.key, x, y); } }
+    HorizontalLayout {
+        padding: 6px;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+        Cover { width: 52px; url: root.list.cover; radius: 8px; circle: root.list.round; fallback: root.list.round ? I.person : I.note; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            T { text: root.list.title; size: 14; font-weight: 700; }
+            T { text: root.list.line; size: 12; color: Look.subtext; }
+        }
+        VerticalLayout { alignment: center; Badge { provider: root.list.provider; side: 16px; } }
+        VerticalLayout { alignment: center; IconButton { icon: I.pin; side: 32px; active: root.list.pinned; hint: root.list.pinned ? "Unpin" : "Pin to the top"; clicked => { Bridge.send-text("togglePin", "key", root.list.key); } } }
+        VerticalLayout { alignment: center; Icon { icon: I.chevron-right; side: 20px; tint: Look.subtext; } }
+    }
+}
+
+/// The Library's lists, of which only the rows on the screen exist.
+component Rows inherits Rectangle {
+    in property <[List]> lists;
+    in property <length> top;
+    in property <length> seen;
+    height: root.lists.length * 71px;
+    property <int> first: clamp(floor((root.top - root.y) / 71px), 0, max(0, root.lists.length - 1));
+    for n in clamp(ceil(root.seen / 71px) + 1, 0, root.lists.length - root.first): ListRow { y: (root.first + n) * 71px; list: root.lists[root.first + n]; }
+}
+
+component LibraryPage inherits Scroll {
+    at <=> Go.top-library;
+    Body {
+        HorizontalLayout {
+            spacing: 8px;
+            PageHeading { horizontal-stretch: 1; title: "Your library"; line: "Playlists you made or imported here, and playlists from your accounts and the links you follow."; }
+            VerticalLayout { alignment: start; Pill { icon: I.tune; text: "Smart playlist"; ink: Look.accent; clicked => { Bridge.dialog("smart"); } } }
+            VerticalLayout { alignment: start; Primary { icon: I.plus; text: "New playlist"; clicked => { Bridge.dialog("new"); } } }
+            VerticalLayout { alignment: start; Pill { icon: I.link; text: "Paste link"; ink: Look.accent; clicked => { Go.to(Go.link); } } }
+            VerticalLayout { alignment: start; IconButton { icon: I.refresh; side: 40px; hint: "Refresh"; clicked => { Bridge.send-flag("refreshLibrary", "force", true); } } }
+        }
+        Gap { h: 14px; }
+        if Lib.error != "": Words { text: Lib.error; color: Look.error; }
+        // Liked songs first, a card each.
+        if Lib.liked.length > 0: FlexboxLayout { flex-wrap: wrap; spacing: 14px; for list in Lib.liked: LikedCard { list: list; } }
+        if Lib.liked.length > 0: Gap { h: 20px; }
+        if Lib.local.length > 0: Rows { lists: Lib.local; top: root.top; seen: root.seen; }
+        if Lib.local.length > 0: Gap { h: 20px; }
+        if Lib.others.length > 0: T { text: "From your accounts and links"; size: 12; font-weight: 600; color: Look.subtext; height: 24px; }
+        if Lib.others.length > 0: Rows { lists: Lib.others; top: root.top; seen: root.seen; }
+        if Lib.empty != "": Empty { title: "No playlists yet"; line: Lib.empty; }
+        if Lib.loading && Lib.empty == "" && Lib.liked.length + Lib.local.length + Lib.others.length == 0: Waiting { }
+    }
+}
+
+/// A playlist, an album or an artist opened: its cover, name, line, Play and Shuffle, then its songs.
+component OpenPage inherits Scroll {
+    property <string> which: Lib.open-key;
+    changed which => { self.to(0px); }
+    Body {
+        head: 16px;
+        Back { clicked => { Bridge.send(Lib.open == "local" ? "closeLocal" : "closePlaylist"); } }
+        if Lib.open == "loading": Waiting { }
+        if Lib.open != "loading": HorizontalLayout {
+            padding-top: 10px;
+            padding-bottom: 20px;
+            spacing: 28px;
+            Cover { width: 180px; height: 180px; url: Lib.cover; radius: 16px; circle: Lib.open == "artist"; }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 4px;
+                T { text: Lib.kind; size: 12; color: Look.subtext; }
+                Words { text: Lib.title; size: 30; font-weight: 700; color: Look.text; max-lines: 2; overflow: elide; }
+                T { text: Lib.line; color: Look.subtext; }
+                HorizontalLayout {
+                    padding-top: 12px;
+                    spacing: 8px;
+                    alignment: start;
+                    Primary { icon: I.play; text: "Play"; clicked => { Bridge.play-open(false); } }
+                    Pill { icon: I.shuffle; text: "Shuffle"; clicked => { Bridge.play-open(true); } }
+                    more := IconButton { icon: I.more; side: 40px; hint: "More"; clicked => { Bridge.list-menu("open", more.absolute-position.x, more.absolute-position.y + 44px); } }
+                }
+            }
+        }
+        if Lib.about != "": Words { text: Lib.about; }
+        if Lib.about != "": Gap { h: 14px; }
+        if Lib.page-url != "": HorizontalLayout {
+            alignment: start;
+            padding-bottom: 14px;
+            Rectangle {
+                width: link.preferred-width;
+                height: link.preferred-height + 2px;
+                link := T { text: Lib.page-line; color: Look.accent; overflow: clip; }
+                Press { name: Lib.page-line; clicked => { Bridge.open-url(Lib.page-url); } }
+            }
+        }
+        if Lib.open-loading && Lib.songs.length == 0 && Lib.open != "loading": Waiting { }
+        if Lib.none != "": Words { text: Lib.none; }
+        if Lib.open == "artist" && Lib.songs.length > 0: Heading { text: "Songs"; }
+        if Lib.songs.length > 0: SongList { songs: Lib.songs; list: "open"; grip: Lib.editable; top: root.top; seen: root.seen; }
+        if Lib.rows.length > 0: Gap { h: 14px; }
+        for shelf in Lib.rows: ShelfView { shelf: shelf; list: ""; }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------------- Downloads
+
+component JobRow inherits HorizontalLayout {
+    in property <Job> job;
+    spacing: 12px;
+    padding-bottom: 10px;
+    alignment: start;
+    VerticalLayout { alignment: center; Cover { width: 40px; height: 40px; radius: 7px; url: root.job.cover; } }
+    VerticalLayout {
+        width: 320px;
+        spacing: 3px;
+        T { text: root.job.title; size: 13; font-weight: 700; }
+        T { text: root.job.line; size: 12; color: root.job.failed ? Look.error : Look.subtext; }
+        Progress { along: root.job.progress; }
+    }
+    VerticalLayout { alignment: center; Pill { text: "Cancel"; tall: 32px; clicked => { Bridge.send-text("cancelDownload", "key", root.job.key); } } }
+}
+
+component DownloadsPage inherits Scroll {
+    at <=> Go.top-downloads;
+    Body {
+        PageHeading { title: "Downloads"; line: Kept.line; }
+        Gap { h: 16px; }
+        LinkBox { hint: "Paste a link to download it"; action: "DOWNLOAD"; }
+        if Kept.link != "": HorizontalLayout { padding-top: 10px; alignment: start; Primary { icon: I.download; text: "Download"; clicked => { Bridge.link(Kept.link, "DOWNLOAD"); } } }
+        if Kept.link-says != "": LinkSays { }
+        Gap { h: 18px; }
+        if Kept.message != "": Words { text: Kept.message; }
+        if Kept.message != "": Gap { h: 10px; }
+        if Kept.jobs.length > 0: Heading { text: "Downloading"; }
+        for job in Kept.jobs: JobRow { job: job; }
+        if Kept.songs.length == 0 && Kept.jobs.length == 0: T { text: "ON THIS COMPUTER"; size: 10; font-weight: 700; letter-spacing: 1px; color: Look.subtext.with-alpha(0.6); height: 22px; }
+        if Kept.songs.length == 0 && Kept.jobs.length == 0: Words { text: "Nothing yet. Download a song with the arrow beside it anywhere in Noctorium, or paste its link above."; }
+        if Kept.songs.length > 0: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            padding-bottom: 14px;
+            Primary { icon: I.play; text: "Play all"; clicked => { Bridge.send("playDownloads"); } }
+            // Asked twice: there is no undoing it.
+            Pill { icon: I.delete; text: Kept.sure ? "Press again to delete them all" : "Delete all"; ink: Kept.sure ? Look.error : Look.text; clicked => { Bridge.delete-all(); } }
+        }
+        kept := Rectangle {
+            height: Kept.songs.length * 90px;
+            property <int> first: clamp(floor((root.top - self.y) / 90px), 0, max(0, Kept.songs.length - 1));
+            for n in clamp(ceil(root.seen / 90px) + 1, 0, Kept.songs.length - kept.first): row := Rectangle {
+                property <int> i: kept.first + n;
+                y: self.i * 90px;
+                height: 90px;
+                SongRow { y: 0; song: Kept.songs[row.i]; list: "downloads"; index: row.i; number: row.i + 1; }
+                HorizontalLayout {
+                    y: 65px;
+                    height: 18px;
+                    padding-left: 52px;
+                    spacing: 10px;
+                    alignment: start;
+                    T { text: Kept.songs[row.i].note; size: 11; color: Look.subtext; }
+                    Rectangle {
+                        width: gone.preferred-width;
+                        gone := T { text: "Delete"; size: 11; font-weight: 600; color: touch.has-hover ? Look.error : Look.subtext; overflow: clip; }
+                        touch := Press { name: "Delete"; clicked => { Bridge.send-text("deleteDownload", "key", Kept.songs[row.i].key); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------------------------------------- Queue
+
+component Quiet inherits Rectangle {
+    in property <string> text;
+    in property <color> ink: Look.accent;
+    callback clicked();
+    width: words.preferred-width + 12px;
+    height: 40px;
+    horizontal-stretch: 0;
+    words := T { text: root.text; size: 13; font-weight: 600; color: touch.has-hover ? Look.text : root.ink; overflow: clip; }
+    touch := Press { name: root.text; clicked => { root.clicked(); } }
+}
+
+component QueueRow inherits Rectangle {
+    in property <Song> song;
+    in property <int> index;
+    in property <int> last;
+    property <bool> playing: root.index == Now.index;
+    callback hold();
+    callback over(length);
+    callback let-go();
+    height: 56px;
+    border-radius: Look.corner(12px);
+    background: root.playing ? Look.wash(0.2) : touch.has-hover ? Look.raised : Look.card.with-alpha(0.55);
+    touch := Press { name: root.song.title; mouse-cursor: default; clicked => { Bridge.send-number("jump", "index", root.index); } menu(x, y) => { Bridge.song-menu("queue", root.index, x, y); } }
+    HorizontalLayout {
+        padding: 6px;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        Rectangle {
+            width: 18px;
+            Icon { icon: I.grip; side: 18px; tint: hold.has-hover || hold.pressed ? Look.text : Look.subtext; }
+            hold := TouchArea {
+                mouse-cursor: grab;
+                accessible-role: button;
+                accessible-label: "Move this song";
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { root.hold(); }
+                    if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel { root.let-go(); }
+                }
+                moved => { if self.pressed { root.over(self.mouse-y + 6px); } }
+            }
+        }
+        Rectangle {
+            width: 28px;
+            if root.playing: Icon { icon: I.now-playing; side: 18px; tint: Look.accent; }
+            if !root.playing: T { text: root.index + 1; size: 12; color: Look.subtext; horizontal-alignment: center; overflow: clip; }
+        }
+        VerticalLayout { alignment: center; Cover { width: 40px; height: 40px; radius: 7px; url: root.song.cover; } }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            padding-left: 4px;
+            horizontal-stretch: 1;
+            T { text: root.song.title; size: 13; font-weight: 700; color: root.playing ? Look.accent : Look.text; }
+            T { text: root.song.line; size: 11; color: Look.subtext; }
+        }
+        VerticalLayout { alignment: center; Badge { provider: root.song.provider; side: 16px; } }
+        if root.song.time != "": T { text: root.song.time; size: 12; color: Look.subtext; overflow: clip; }
+        if root.index > 0: VerticalLayout { alignment: center; IconButton { icon: I.chevron-up; side: 30px; hint: "Move up"; clicked => { Bridge.move("queue", root.index, root.index - 1); } } }
+        if root.index < root.last: VerticalLayout { alignment: center; IconButton { icon: I.chevron-down; side: 30px; hint: "Move down"; clicked => { Bridge.move("queue", root.index, root.index + 1); } } }
+        VerticalLayout { alignment: center; IconButton { icon: I.close; side: 30px; hint: "Remove from the queue"; clicked => { Bridge.send-number("removeQueue", "index", root.index); } } }
+    }
+}
+
+component Suggestion inherits HorizontalLayout {
+    in property <Song> song;
+    in property <int> index;
+    padding-left: 24px;
+    function play() { if root.index == 0 { Bridge.send("playSuggestion"); } else { Bridge.play("suggestions", root.index); } }
+    SmallRow { horizontal-stretch: 1; song: root.song; list: "suggestions"; index: root.index; clicked => { root.play(); } }
+    VerticalLayout { alignment: center; padding-right: 6px; Badge { provider: root.song.provider; side: 16px; } }
+    // Only the first is a suggestion Noctorium takes orders for; the others are songs picked here.
+    VerticalLayout { alignment: center; IconButton { icon: I.play; side: 30px; hint: "Play now"; clicked => { root.play(); } } }
+    VerticalLayout { alignment: center; IconButton { icon: I.plus; side: 30px; hint: "Add to the queue"; clicked => { if root.index == 0 { Bridge.send("keepSuggestion"); } else { Bridge.song("addToQueue", "suggestions", root.index); } } } }
+    Rectangle { width: 30px; if root.index == 0: IconButton { icon: I.close; side: 30px; hint: "Not this one"; clicked => { Bridge.send("removeSuggestion"); } } }
+}
+
+/// The queue: its length, the actions, then every song, the one playing lit. Dragged by the grip a song moves.
+component QueuePage inherits Rectangle {
+    property <int> held: -1;
+    property <int> over: -1;
+    VerticalLayout {
+        padding-top: 28px + (Player.floats && Player.top ? Player.tall : 0px);
+        padding-left: 16px;
+        padding-right: 32px;
+        HorizontalLayout {
+            spacing: 6px;
+            PageHeading { horizontal-stretch: 1; title: "Queue"; line: Line-up.line; }
+            VerticalLayout { alignment: start; Quiet { text: "Clear all but this song"; ink: Look.subtext; clicked => { Bridge.send("clearAllButCurrent"); } } }
+            VerticalLayout { alignment: start; Quiet { text: "Clear"; clicked => { Bridge.send("clearQueue"); } } }
+            VerticalLayout { alignment: start; more := IconButton { icon: I.more; side: 40px; hint: "More"; clicked => { Bridge.menu("queue", more.absolute-position.x, more.absolute-position.y + 44px); } } }
+        }
+        Gap { h: 12px; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Chip { icon: I.shuffle; text: "Shuffle"; on: Now.shuffle; tall: 34px; clicked => { Bridge.send("shuffle"); } }
+            Chip { icon: Now.repeat-one ? I.repeat-one : I.repeat; text: Now.repeat-one ? "Repeating this song" : Now.repeat ? "Repeating all" : "Repeat"; on: Now.repeat; tall: 34px; clicked => { Bridge.send("repeat"); } }
+            Chip { icon: I.infinity; text: Line-up.autoplay ? "Autoplay on" : "Autoplay off"; on: Line-up.autoplay; tall: 34px; clicked => { Bridge.send-flag("autoplay", "on", !Line-up.autoplay); } }
+            Chip { icon: I.stop; text: "Stop after this song"; on: Line-up.stops; tall: 34px; clicked => { Bridge.send-flag("stopAfterCurrent", "on", !Line-up.stops); } }
+        }
+        Gap { h: 14px; }
+        if Line-up.songs.length == 0: Empty { title: "The queue is empty"; line: "Play something, or add songs from their menus."; }
+        if Line-up.songs.length == 0: Rectangle { vertical-stretch: 1; }
+        if Line-up.songs.length > 0: scroll := Scroll {
+            vertical-stretch: 1;
+            at <=> Go.top-queue;
+            VerticalLayout {
+                padding-right: 6px;
+                padding-bottom: 36px + Go.foot;
+                rows := Rectangle {
+                    height: Line-up.songs.length * 62px;
+                    property <int> first: clamp(floor(scroll.top / 62px), 0, max(0, Line-up.songs.length - 1));
+                    for n in clamp(ceil(scroll.seen / 62px) + 1, 0, Line-up.songs.length - rows.first): row := Rectangle {
+                        property <int> i: rows.first + n;
+                        y: self.i * 62px;
+                        height: 62px;
+                        QueueRow {
+                            y: 0;
+                            song: Line-up.songs[row.i];
+                            index: row.i;
+                            last: Line-up.songs.length - 1;
+                            opacity: root.held == row.i ? 0.5 : 1;
+                            hold => { root.held = row.i; root.over = row.i; }
+                            over(y) => { root.over = clamp(floor((row.y + y) / 62px), 0, Line-up.songs.length - 1); }
+                            let-go => { if root.held >= 0 && root.over != root.held { Bridge.move("queue", root.held, root.over); } root.held = -1; }
+                        }
+                        // Let go of here, it would land at this edge.
+                        if root.held >= 0 && root.over == row.i && root.held != row.i: Rectangle { y: root.held < row.i ? 56px : -2px; height: 2px; background: Look.accent; }
+                    }
+                }
+                if Line-up.suggestions.length > 0: HorizontalLayout {
+                    padding-top: 18px;
+                    padding-bottom: 6px;
+                    spacing: 8px;
+                    VerticalLayout { alignment: center; Icon { icon: I.infinity; side: 16px; tint: Look.subtext; } }
+                    T { horizontal-stretch: 1; text: Line-up.from; size: 13; font-weight: 600; color: Look.subtext; }
+                    IconButton { icon: I.refresh; side: 30px; hint: "Other songs"; clicked => { Bridge.send("refreshSuggestions"); } }
+                }
+                for song[i] in Line-up.suggestions: Suggestion { song: song; index: i; }
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------------------------------------------------- Connect
+
+/// Noctorium Connect: this device, the others it can play on, and who is in control.
+component ConnectPage inherits Scroll {
+    Body {
+        PageHeading { title: "Connect"; line: "Play on your other devices with Noctorium, or let them play here."; }
+        Gap { h: 14px; }
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            Switch { name: "Noctorium Connect"; on: Link-up.enabled; toggled => { Bridge.send-flag("connect", "on", !Link-up.enabled); } }
+            T { text: "Noctorium Connect"; }
+        }
+        if !Link-up.available: Words { text: "Connect is not available on this computer."; }
+        HorizontalLayout {
+            padding-top: 10px;
+            spacing: 8px;
+            alignment: start;
+            T { text: "This device:"; color: Look.subtext; }
+            T { text: Link-up.this-device; font-weight: 700; }
+        }
+        if Link-up.controlled-by != "": HorizontalLayout {
+            padding-top: 10px;
+            spacing: 12px;
+            alignment: start;
+            T { text: "\{Link-up.controlled-by} is playing here."; color: Look.accent; }
+            Pill { text: "Stop them"; tall: 34px; clicked => { Bridge.send("stopControlling"); } }
+        }
+        if Link-up.target != "": HorizontalLayout {
+            padding-top: 10px;
+            spacing: 12px;
+            alignment: start;
+            T { text: "Playing on \{Link-up.target}"; color: Look.accent; }
+            Primary { text: "Bring it back here"; clicked => { Bridge.send("bringBack"); } }
+        }
+        Gap { h: 20px; }
+        Heading { text: "Devices"; }
+        if Link-up.busy: Waiting { }
+        if Link-up.devices.length == 0: Words { text: Link-up.enabled ? "Looking for devices…" : "Turn Connect on to see your devices."; }
+        for device in Link-up.devices: HorizontalLayout {
+            padding-bottom: 8px;
+            alignment: start;
+            Rectangle {
+                width: min(560px, root.width - 48px);
+                height: 56px;
+                border-radius: Look.corner(12px);
+                background: device.on ? Look.wash(0.25) : touch.has-hover ? Look.raised : Look.card;
+                Icon { x: 15px; icon: device.icon; side: 22px; }
+                T { x: 52px; width: parent.width - 64px; text: device.name; font-weight: 700; }
+                touch := Press { name: device.name; clicked => { if !device.on { Bridge.send-text("playOn", "id", device.id); } } }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------------- Your year
+
+component YearPage inherits Scroll {
+    init => { Year.ask(); }
+    Body {
+        Title { text: "Your year"; }
+        Gap { h: 14px; }
+        if !Home.signed-in: VerticalLayout {
+            spacing: 14px;
+            Words { text: "Your year is made from your Noctorium account's stats: every song played on any device signed in to it."; }
+            HorizontalLayout { alignment: start; Primary { text: "Sign in in Noctorium"; clicked => { Bridge.send-text("showWindow", "page", "account"); } } }
+        }
+        if Home.signed-in && Year.found == 0: HorizontalLayout { spacing: 10px; alignment: start; Spinner { } T { text: "Looking back…"; color: Look.subtext; } }
+        if Home.signed-in && Year.found == 2: VerticalLayout {
+            spacing: 12px;
+            Empty { title: "Not enough plays yet"; line: "Or your stats could not be reached. Play some more and look again."; }
+            HorizontalLayout { alignment: center; Pill { text: "Look again"; clicked => { Year.ask-again(); } } }
+        }
+        if Home.signed-in && Year.found == 1: HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: min(720px, root.width - 48px);
+                height: 380px;
+                border-radius: Look.corner(22px);
+                background: @linear-gradient(180deg, Look.wash(0.55) 0%, Look.wash(0.12) 100%);
+                VerticalLayout {
+                    padding: 36px;
+                    alignment: center;
+                    spacing: 6px;
+                    T { text: Year.pages[Year.at].big; size: 48; font-weight: 700; }
+                    Words { text: Year.pages[Year.at].about; size: 17; color: Look.ink(0.8); }
+                    for line in Year.pages[Year.at].list: T { text: line; size: 15; font-weight: 600; }
+                }
+            }
+        }
+        if Home.signed-in && Year.found == 1: HorizontalLayout {
+            padding-top: 10px;
+            spacing: 8px;
+            alignment: start;
+            for page[i] in Year.pages: Rectangle { width: i == Year.at ? 20px : 8px; height: 8px; border-radius: 4px; background: i == Year.at ? Look.accent : Look.ink(0.2); }
+        }
+        if Home.signed-in && Year.found == 1: HorizontalLayout {
+            padding-top: 12px;
+            spacing: 8px;
+            alignment: start;
+            if Year.at > 0: Pill { text: "Previous"; clicked => { Year.at -= 1; } }
+            if Year.at + 1 < Year.pages.length: Primary { text: "Next"; clicked => { Year.at += 1; } }
+            // The card to save or share is drawn by Noctorium itself.
+            if Year.at + 1 == Year.pages.length: Primary { text: "Share it from Noctorium"; clicked => { Bridge.send-text("showWindow", "page", "account"); } }
+            if Year.at + 1 == Year.pages.length: Pill { text: "Done"; clicked => { Year.at = 0; Go.to(Go.home); } }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------------------------------- the one shown
+
+/// A page fades in as it is opened.
+component Faded inherits Rectangle {
+    property <float> came: 0;
+    animate came { duration: Look.moving ? 160ms : 0ms; }
+    init => { self.came = 1; }
+    opacity: self.came;
+}
+
+export component Pages inherits Rectangle {
+    if Go.page == Go.home: Faded { HomePage { } }
+    if Go.page == Go.search: Faded { SearchPage { } }
+    if Go.page == Go.link: Faded { LinkPage { } }
+    if Go.page == Go.library && Lib.open == "": Faded { LibraryPage { } }
+    if Go.page == Go.library && Lib.open != "": Faded { OpenPage { } }
+    if Go.page == Go.downloads: Faded { DownloadsPage { } }
+    if Go.page == Go.now: Faded { NowPlaying { } }
+    if Go.page == Go.queue: Faded { QueuePage { } }
+    if Go.page == Go.connect: Faded { ConnectPage { } }
+    if Go.page == Go.settings: Faded { SettingsPage { } }
+    if Go.page == Go.year: Faded { YearPage { } }
+    if Go.page == Go.account: Faded { AccountPage { } }
+    if Go.page == Go.together: Faded { TogetherPage { } }
+}
