@@ -224,6 +224,13 @@ fn keys(stage: &Stage) {
     stage.key("n");
     let typed = only("a letter in the search box");
     assert_eq!((&typed["type"], typed["query"].as_str().unwrap().contains('n')), (&json!("search"), true));
+    // Taken elsewhere in the middle of a word, the keys are the window's again.
+    with(|app| app.go(Page::Library as i32));
+    stage.settle(60);
+    stage.key(" ");
+    assert_eq!(only("Space after a box went")["type"], "toggle");
+    go_.invoke_back();
+    stage.key("/");
     // Out of it, and back where it was.
     stage.key(Key::Escape);
     stage.key(Key::Escape);

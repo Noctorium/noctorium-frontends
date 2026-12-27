@@ -907,6 +907,8 @@ impl App {
         let go = self.win.global::<Go>();
         let now = go.get_page();
         if now != page {
+            // A box being written in goes with its page, and must not take the keyboard with it.
+            self.after.push(Box::new(|win| win.invoke_take_keys()));
             self.before.push(now);
             if self.before.len() > 50 {
                 self.before.remove(0);
