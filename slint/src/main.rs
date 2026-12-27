@@ -41,8 +41,22 @@ fn main() -> ExitCode {
     match noctorium_slint::app::run(address) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
+            #[cfg(unix)]
+            draw_without_opengl();
             complain(&format!("Noctorium Slint could not open its window.\n\n{why}"));
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// Starts again in this same process, drawn by Slint itself. Slint finds out that there is no OpenGL only as the window
+/// comes up, when it can no longer choose another way to draw. Comes back only if that was tried already, or cannot be.
+#[cfg(unix)]
+fn draw_without_opengl() {
+    use std::os::unix::process::CommandExt;
+    if std::env::var_os("SLINT_BACKEND").is_none() {
+        if let Ok(program) = std::env::current_exe() {
+            let _ = std::process::Command::new(program).env("SLINT_BACKEND", "winit-software").exec();
         }
     }
 }
