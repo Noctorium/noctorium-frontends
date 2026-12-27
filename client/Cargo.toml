@@ -20,3 +20,5 @@ js-sys = "0.3"
 default = ["connect"]
 # The /api/live connection (Client). Off for WebAssembly, which has no sockets of this kind.
 connect = ["dep:tungstenite"]
+# What the front-ends that draw their own pages share about them. Off for the rest, and for WebAssembly.
+desktop = []

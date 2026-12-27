@@ -1,9 +1,9 @@
 //! The controls' icons, in the set the wire's settings name (`iconSet`): the same Material shapes the Kotlin desktop
 //! draws, or thin lines for Line. Drawn from their outlines at the very size they are shown at, so they are sharp.
 
-pub use crate::icon_paths::Icon;
-use crate::icon_paths::{self as paths, COUNT};
+pub use noctorium_client::desktop::icon_paths::Icon;
 use eframe::egui::{self, load::Bytes, load::SizeHint, load::TexturePoll, pos2, Color32, Rect, TextureOptions, Vec2};
+use noctorium_client::desktop::icon_paths::{self as paths, COUNT};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
 

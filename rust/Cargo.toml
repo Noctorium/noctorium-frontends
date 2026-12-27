@@ -37,7 +37,7 @@ qrcodegen = "1.8"
 # The hour on the listener's own clock, for Home's greeting.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Noctorium's wire: the /api/live connection, its parts as types, and the state they make.
-noctorium-client = { path = "../client" }
+noctorium-client = { path = "../client", features = ["desktop"] }
 
 [dev-dependencies]
 # The window driven and drawn without a screen, against a running Noctorium: tests/live.rs.

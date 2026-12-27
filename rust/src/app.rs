@@ -10,6 +10,7 @@ use crate::widgets::{line, paint_cover};
 use crate::year::Year;
 use crate::{bars, keys, now, pages, seekbar, track_json, widgets};
 use eframe::egui::{self, pos2, vec2, Align, Color32, Layout, Rect, RichText, Sense, Vec2};
+pub use noctorium_client::desktop::{Page, Panel};
 use noctorium_client::parts::{Settings, Track};
 use noctorium_client::{Client, News, State};
 use serde_json::{json, Value};
@@ -17,81 +18,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const TITLE: &str = "Noctorium";
-
-/// The pages, in the rail's order; the last three are reached from Home.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page {
-    Home,
-    Search,
-    Link,
-    Library,
-    Downloads,
-    NowPlaying,
-    Queue,
-    Connect,
-    Settings,
-    Year,
-    Account,
-    Together,
-}
-
-impl Page {
-    const ALL: [Page; 12] = [
-        Page::Home, Page::Search, Page::Link, Page::Library, Page::Downloads, Page::NowPlaying, Page::Queue, Page::Connect, Page::Settings, Page::Year,
-        Page::Account, Page::Together,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Page::Home => "Home",
-            Page::Search => "Search",
-            Page::Link => "Paste link",
-            Page::Library => "Library",
-            Page::Downloads => "Downloads",
-            Page::NowPlaying => "Now playing",
-            Page::Queue => "Queue",
-            Page::Connect => "Connect",
-            Page::Settings => "Settings",
-            Page::Year => "Your year",
-            Page::Account => "Your account",
-            Page::Together => "Listen together",
-        }
-    }
-
-    fn icon(self) -> Icon {
-        match self {
-            Page::Home => Icon::Home,
-            Page::Search => Icon::Search,
-            Page::Link => Icon::Link,
-            Page::Library => Icon::Library,
-            Page::Downloads => Icon::Downloads,
-            Page::NowPlaying => Icon::NowPlaying,
-            Page::Queue => Icon::Queue,
-            Page::Connect => Icon::Connect,
-            Page::Settings => Icon::Settings,
-            Page::Year => Icon::Insights,
-            Page::Account => Icon::Account,
-            Page::Together => Icon::People,
-        }
-    }
-
-    /// Whether Noctorium's rail has it, by its `Destination`'s name.
-    fn shown(self, state: &State) -> bool {
-        let name = match self {
-            Page::NowPlaying => "NOW_PLAYING".to_string(),
-            Page::Link => "LINK".to_string(),
-            page => page.label().to_uppercase(),
-        };
-        !state.settings.desktop.hidden_pages.contains(&name)
-    }
-}
-
-/// What the panel beside a page shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Panel {
-    UpNext,
-    Lyrics,
-}
 
 /// What this window keeps of its own: where it is, what is typed, and the commands drawn this frame.
 pub struct View {

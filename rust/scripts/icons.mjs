@@ -1,4 +1,4 @@
-// Writes src/icon_paths.rs: every icon this window draws, in the sets Noctorium offers. Standard, Rounded, Outlined,
+// Writes client/src/desktop/icon_paths.rs: every icon this window draws, in the sets Noctorium offers. Standard, Rounded, Outlined,
 // Sharp, Filled and Two-tone are Material Icons (Apache 2.0), the same the Kotlin app draws; Line is Lucide (ISC) in
 // thin strokes. The packages are the web player's, so give its folder:
 //
@@ -60,5 +60,5 @@ for (const [set, folder] of Object.entries(sets)) {
 const lines = icons.map(([name, , line]) =>
   `<g fill="${name === 'HeartFilled' ? '#fff' : 'none'}" stroke="#fff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">${lucide(line)}</g>`);
 out += `\npub const LINE: [&str; COUNT] = [\n${lines.map((d) => `    ${quote(d)},`).join('\n')}\n];\n`;
-writeFileSync(join(dirname(fileURLToPath(import.meta.url)), '../src/icon_paths.rs'), out);
+writeFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../client/src/desktop/icon_paths.rs'), out);
 console.log(`${icons.length} icons`);

@@ -6,7 +6,8 @@ use crate::icons::{self, Icon};
 use crate::look::{self, Look};
 use crate::{clock, covers, marks};
 use eframe::egui::{self, pos2, vec2, Color32, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
-use noctorium_client::parts::{Playlist, Track};
+pub use noctorium_client::desktop::{is_artist, playlist_line};
+use noctorium_client::parts::Track;
 use noctorium_client::State;
 use serde_json::json;
 
@@ -467,16 +468,6 @@ pub fn card(ui: &mut Ui, look: &Look, cover_url: Option<&str>, title: &str, belo
     }
     crate::app::labelled(&response, title);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-/// Whether a playlist from a service is an artist's page, which is drawn round.
-pub fn is_artist(playlist: &Playlist) -> bool {
-    playlist.owner_name.as_deref() == Some("Artist") || playlist.id.starts_with("artist:")
-}
-/// What a playlist's card says under its title: who made it and how many songs.
-pub fn playlist_line(playlist: &Playlist) -> String {
-    let count = playlist.track_count.map(|n| format!("{n} songs"));
-    [playlist.owner_name.clone(), count].into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
 /// A row of cards that scrolls sideways.

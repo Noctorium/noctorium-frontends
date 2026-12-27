@@ -1,80 +1,21 @@
 //! The keyboard, with the chords the desktop app comes with (its `ShortcutAction`). The wire does not say which of
 //! them somebody has changed, so here they are always these.
 
-use crate::app::{Page, Panel, View};
+use crate::app::{Page, View};
 use crate::look::{self, Look};
 use crate::playlists::Dialog;
 use eframe::egui::{self, Event, Key, Modifiers, RichText, Ui};
+use noctorium_client::desktop::keys::{self as shared, repeats, Act, Held, KEYS};
 use noctorium_client::State;
 use serde_json::json;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Act {
-    /// A command that takes nothing.
-    Send(&'static str),
-    Like,
-    Seek(i64),
-    Volume(f32),
-    Boost(f64),
-    Go(Page),
-    Search,
-    Show(Panel),
-    PasteLink,
-    Help,
-}
-
-const PLAIN: Modifiers = Modifiers::NONE;
-const SHIFT: Modifiers = Modifiers::SHIFT;
-const COMMAND: Modifiers = Modifiers::COMMAND;
-const COMMAND_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
-
-type Chords = &'static [(Modifiers, Key)];
-
-const KEYS: &[(&str, &str, Chords, Act)] = &[
-    ("Playing", "Play or pause", &[(PLAIN, Key::Space), (PLAIN, Key::K)], Act::Send("toggle")),
-    ("Playing", "Stop", &[(COMMAND, Key::Period)], Act::Send("stop")),
-    ("Playing", "Stop after this song", &[(COMMAND_SHIFT, Key::Period)], Act::Send("stopAfterCurrent")),
-    ("Playing", "Next song", &[(PLAIN, Key::N), (COMMAND, Key::ArrowRight)], Act::Send("next")),
-    ("Playing", "Previous song", &[(PLAIN, Key::P), (COMMAND, Key::ArrowLeft)], Act::Send("previous")),
-    ("Playing", "Forward 5 seconds", &[(PLAIN, Key::ArrowRight)], Act::Seek(5_000)),
-    ("Playing", "Back 5 seconds", &[(PLAIN, Key::ArrowLeft)], Act::Seek(-5_000)),
-    ("Playing", "Forward 10 seconds", &[(PLAIN, Key::L)], Act::Seek(10_000)),
-    ("Playing", "Back 10 seconds", &[(PLAIN, Key::J)], Act::Seek(-10_000)),
-    ("Playing", "Forward 30 seconds", &[(SHIFT, Key::ArrowRight)], Act::Seek(30_000)),
-    ("Playing", "Back 30 seconds", &[(SHIFT, Key::ArrowLeft)], Act::Seek(-30_000)),
-    ("Playing", "Shuffle", &[(PLAIN, Key::S)], Act::Send("shuffle")),
-    ("Playing", "Repeat", &[(PLAIN, Key::R)], Act::Send("repeat")),
-    ("Playing", "Like the song playing", &[(PLAIN, Key::F)], Act::Like),
-    ("Sound", "Volume up", &[(PLAIN, Key::ArrowUp)], Act::Volume(0.05)),
-    ("Sound", "Volume down", &[(PLAIN, Key::ArrowDown)], Act::Volume(-0.05)),
-    ("Sound", "Mute", &[(PLAIN, Key::M)], Act::Send("mute")),
-    ("Sound", "Volume booster up", &[(SHIFT, Key::ArrowUp)], Act::Boost(50.0)),
-    ("Sound", "Volume booster down", &[(SHIFT, Key::ArrowDown)], Act::Boost(-50.0)),
-    ("Going places", "Search, with the caret in the box", &[(COMMAND, Key::F), (PLAIN, Key::Slash)], Act::Search),
-    ("Going places", "Home", &[(PLAIN, Key::Num1)], Act::Go(Page::Home)),
-    ("Going places", "Search", &[(PLAIN, Key::Num2)], Act::Go(Page::Search)),
-    ("Going places", "Paste link", &[(PLAIN, Key::Num3)], Act::Go(Page::Link)),
-    ("Going places", "Library", &[(PLAIN, Key::Num4)], Act::Go(Page::Library)),
-    ("Going places", "Downloads", &[(PLAIN, Key::Num5)], Act::Go(Page::Downloads)),
-    ("Going places", "Now playing", &[(PLAIN, Key::Num6)], Act::Go(Page::NowPlaying)),
-    ("Going places", "Queue", &[(PLAIN, Key::Num7)], Act::Go(Page::Queue)),
-    ("Going places", "Settings", &[(PLAIN, Key::Num8)], Act::Go(Page::Settings)),
-    ("Going places", "Connect", &[(PLAIN, Key::Num9)], Act::Go(Page::Connect)),
-    ("Going places", "Play the link you copied", &[(COMMAND, Key::V)], Act::PasteLink),
-    ("Going places", "Show or hide the lyrics", &[(COMMAND, Key::L)], Act::Show(Panel::Lyrics)),
-    ("Going places", "Show or hide the queue beside the page", &[(COMMAND, Key::U)], Act::Show(Panel::UpNext)),
-    ("Going places", "This list", &[(SHIFT, Key::Slash)], Act::Help),
-];
-
-/// What a press means. With something in the keyboard's hands (`focused`: a box being typed in, a button reached with
-/// Tab) only the chords with Ctrl in them count, as in the app.
-pub fn act(key: Key, modifiers: Modifiers, focused: bool) -> Option<Act> {
-    if focused && !modifiers.command {
+/// What a press means, in egui's names for keys.
+fn act(key: Key, m: Modifiers, focused: bool) -> Option<Act> {
+    // Alt, or a Mac's Control, makes no chord here.
+    if m.alt || (m.ctrl && !m.command) {
         return None;
     }
-    // A keyboard's own "?" is Shift and "/".
-    let key = if key == Key::Questionmark { Key::Slash } else { key };
-    KEYS.iter().find(|k| k.2.iter().any(|(m, k)| *k == key && modifiers.matches_exact(*m))).map(|k| k.3)
+    shared::act(key.name(), Held { command: m.command, shift: m.shift }, focused)
 }
 
 /// This frame's presses, carried out. Not while a dialog asks something: the keys are its own then.
@@ -96,7 +37,7 @@ pub fn listen(ctx: &egui::Context, view: &mut View, state: &State) {
             Event::Key { key: Key::ArrowLeft, pressed: true, repeat: false, modifiers, .. } if modifiers.matches_exact(Modifiers::ALT) => back(view, state),
             Event::PointerButton { button: egui::PointerButton::Extra1, pressed: true, .. } => back(view, state),
             Event::Key { key, pressed: true, repeat, modifiers, .. } => match act(key, modifiers, focused) {
-                Some(act) if !repeat || matches!(act, Act::Seek(_) | Act::Volume(_) | Act::Boost(_)) => run(view, state, act),
+                Some(act) if !repeat || repeats(act) => run(view, state, act),
                 _ => {}
             },
             Event::Paste(text) if !focused => {
@@ -162,7 +103,7 @@ pub fn sheet(ui: &mut Ui, look: &Look) {
                 ui.end_row();
             }
             ui.label(RichText::new(*title).color(look.text));
-            let written: Vec<String> = chords.iter().map(|(m, k)| written(ui.ctx(), *m, *k)).collect();
+            let written: Vec<String> = chords.iter().map(|(held, key)| written(ui.ctx(), *held, key)).collect();
             ui.label(RichText::new(written.join("  or  ")).color(look.subtext));
             ui.end_row();
         }
@@ -174,10 +115,12 @@ pub fn sheet(ui: &mut Ui, look: &Look) {
     });
 }
 
-fn written(ctx: &egui::Context, modifiers: Modifiers, key: Key) -> String {
-    if modifiers == SHIFT && key == Key::Slash {
+fn written(ctx: &egui::Context, held: Held, key: &str) -> String {
+    if held.shift && !held.command && key == "Slash" {
         return "?".into();
     }
+    let Some(key) = Key::from_name(key) else { return key.into() };
+    let modifiers = Modifiers { shift: held.shift, command: held.command, ..Modifiers::NONE };
     ctx.format_shortcut(&egui::KeyboardShortcut::new(modifiers, key)).replace("Period", ".").replace("Slash", "/")
 }
 
@@ -191,27 +134,15 @@ mod tests {
     }
 
     #[test]
-    fn the_keys_do_what_they_do_in_the_app() {
-        assert_eq!(act(Key::Space, PLAIN, false), Some(Act::Send("toggle")));
-        assert_eq!(act(Key::ArrowRight, PLAIN, false), Some(Act::Seek(5_000)));
-        assert_eq!(act(Key::ArrowRight, SHIFT, false), Some(Act::Seek(30_000)));
-        assert_eq!(act(Key::ArrowRight, ctrl(), false), Some(Act::Send("next")));
-        assert_eq!(act(Key::F, ctrl(), false), Some(Act::Search));
-        assert_eq!(act(Key::Questionmark, SHIFT, false), Some(Act::Help));
-    }
-
-    #[test]
-    fn letters_typed_in_a_box_stay_letters() {
-        assert_eq!(act(Key::N, PLAIN, true), None);
-        assert_eq!(act(Key::Space, PLAIN, true), None);
-        assert_eq!(act(Key::L, ctrl(), true), Some(Act::Show(Panel::Lyrics)));
-    }
-
-    #[test]
-    fn no_chord_means_two_things() {
-        let all: Vec<_> = KEYS.iter().flat_map(|k| k.2).collect();
-        for (i, a) in all.iter().enumerate() {
-            assert!(!all[i + 1..].contains(a), "{a:?} twice");
+    fn every_chord_is_a_key_egui_knows_by_that_name() {
+        for (_, title, chords, wanted) in KEYS {
+            for (held, name) in *chords {
+                let key = Key::from_name(name).expect(name);
+                let modifiers = Modifiers { shift: held.shift, ..if held.command { ctrl() } else { Modifiers::NONE } };
+                assert_eq!(act(key, modifiers, false), Some(*wanted), "{title}");
+                assert_eq!(act(key, Modifiers { alt: true, ..modifiers }, false), None, "{title} with Alt");
+            }
         }
+        assert_eq!(act(Key::Questionmark, Modifiers::SHIFT, false), Some(Act::Help));
     }
 }

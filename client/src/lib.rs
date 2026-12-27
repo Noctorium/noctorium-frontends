@@ -2,6 +2,8 @@
 //! page's `/api/live` on this computer, its parts as types ([parts]), and the [State] they add up to. Nothing plays
 //! here: Noctorium plays, and a front-end shows and steers it. The contract is Noctorium-Base's `web/WIRE.md`.
 
+#[cfg(feature = "desktop")]
+pub mod desktop;
 pub mod parts;
 
 use parts::*;

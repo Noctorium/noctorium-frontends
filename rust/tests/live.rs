@@ -264,7 +264,7 @@ fn what_opens_against_noctorium() {
 #[test]
 #[ignore]
 fn every_setting_against_noctorium() {
-    use noctorium::settings::{change, Kind, SETTINGS};
+    use noctorium_client::desktop::settings::{change, Kind, SETTINGS};
     use serde_json::{json, Value};
     let address = noctorium_client::address(std::env::var("NOCTORIUM_ADDRESS").ok()).expect("NOCTORIUM_ADDRESS");
     let mut harness = Harness::builder().with_size(vec2(1280.0, 1040.0)).wgpu().with_max_steps(200).build_eframe(|cc| {

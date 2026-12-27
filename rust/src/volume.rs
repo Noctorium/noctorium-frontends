@@ -6,45 +6,9 @@ use crate::icons::Icon;
 use crate::look::{self, hex, Look};
 use crate::widgets::chip_with;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2};
+use noctorium_client::desktop::volume::{stepped, turned, volume_look, DIAL_FROM, DIAL_ROUND};
 use noctorium_client::State;
-use serde_json::{json, Value};
-
-/// How the volume is shown, as the wire says it.
-struct VolumeLook<'a> {
-    shape: &'a str,
-    style: &'a str,
-    opens: &'a str,
-    percentage: bool,
-    mute: bool,
-    boost: bool,
-    speed: bool,
-    quick: bool,
-    scroll: bool,
-    step: i32,
-}
-
-fn volume_look(state: &State) -> VolumeLook<'_> {
-    static NONE: Value = Value::Null;
-    let from = state.raw.get("settings").map_or(&NONE, |s| &s["more"]["volume"]);
-    let flag = |name: &str, usual: bool| from[name].as_bool().unwrap_or(usual);
-    VolumeLook {
-        shape: from["shape"].as_str().unwrap_or("CARD"),
-        style: from["style"].as_str().unwrap_or("THEME"),
-        opens: from["opens"].as_str().unwrap_or("CLICK"),
-        percentage: flag("percentage", true),
-        mute: flag("mute", true),
-        boost: flag("boost", true),
-        speed: flag("speed", false),
-        quick: flag("quickLevels", false),
-        scroll: flag("scroll", true),
-        step: from["step"].as_i64().unwrap_or(5).clamp(1, 10) as i32,
-    }
-}
-
-/// `volume` moved by `notches` of `step` percent, landing on whole steps.
-pub fn stepped(volume: f32, step: i32, notches: i32) -> f32 {
-    (((volume.clamp(0.0, 1.0) * 100.0).round() as i32 + notches * step).clamp(0, 100)) as f32 / 100.0
-}
+use serde_json::json;
 
 /// The page's own look in a volume style's colours: what it lies on, what is written on it and what is lit.
 fn styled(look: &Look, style: &str) -> Look {
@@ -217,15 +181,6 @@ pub fn speeds(ui: &mut Ui, view: &mut View, state: &State) {
     });
 }
 
-const DIAL_FROM: f32 = 135.0;
-const DIAL_ROUND: f32 = 270.0;
-
-/// Where on the dial a point is, the gap at its foot belonging to the nearer end.
-fn turned(from_middle: Vec2) -> f32 {
-    let round = (from_middle.y.atan2(from_middle.x).to_degrees() - DIAL_FROM).rem_euclid(360.0);
-    if round <= DIAL_ROUND { round / DIAL_ROUND } else if round < DIAL_ROUND + 45.0 { 1.0 } else { 0.0 }
-}
-
 /// The volume in one of its shapes: dragged, or moved by its own arrow keys, and read out as a slider is.
 fn face(ui: &mut Ui, view: &mut View, state: &State, look: &Look, shape: &str, style: &str, size: Vec2) {
     let step = volume_look(state).step;
@@ -252,7 +207,7 @@ fn face(ui: &mut Ui, view: &mut View, state: &State, look: &Look, shape: &str, s
     response.widget_info(|| egui::WidgetInfo::slider(true, level as f64, "Volume"));
     let read = |p: Pos2| match shape {
         "VERTICAL" => 1.0 - (p.y - rect.top() - 12.0) / (rect.height() - 24.0),
-        "DIAL" => turned(p - rect.center()),
+        "DIAL" => turned(p.x - rect.center().x, p.y - rect.center().y),
         "STEPS" => ((p.x - rect.left()) / rect.width() * 10.0).ceil() / 10.0,
         "PILL" => (p.x - rect.left()) / rect.width(),
         _ => (p.x - rect.left() - 9.0) / (rect.width() - 18.0),
@@ -324,26 +279,4 @@ fn face(ui: &mut Ui, view: &mut View, state: &State, look: &Look, shape: &str, s
         }
     }
     labelled(&response, "Volume level");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_volume_moves_in_whole_steps() {
-        assert_eq!(stepped(0.72, 5, 1), 0.77);
-        assert_eq!(stepped(0.98, 5, 1), 1.0);
-        assert_eq!(stepped(0.02, 5, -1), 0.0);
-    }
-
-    #[test]
-    fn the_dial_is_read_from_its_angle() {
-        assert_eq!(turned(vec2(-1.0, 1.0)), 0.0);
-        assert!((turned(vec2(0.0, -1.0)) - 0.5).abs() < 0.001);
-        assert!((turned(vec2(1.0, 1.0)) - 1.0).abs() < 0.001);
-        // Under the middle, on either side of the gap.
-        assert_eq!(turned(vec2(0.1, 1.0)), 1.0);
-        assert_eq!(turned(vec2(-0.1, 1.0)), 0.0);
-    }
 }

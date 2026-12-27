@@ -9,6 +9,7 @@ use crate::playlists::{self, item, Dialog};
 use crate::widgets::{self, back, card, chip, chip_with, cover, empty, is_artist, page_heading, pill, playlist_line, primary, secondary, section_heading, shelf, title, track_row, Card};
 use crate::{bars, clock, look::corner, marks, year};
 use eframe::egui::{self, vec2, Align, Layout, RichText, Sense, Stroke, Ui};
+use noctorium_client::desktop::{greeting, services_line, tracks_line, FILTERS, KINDS, MODES, MOODS};
 use noctorium_client::parts::{LocalPlaylist, Playlist, Track};
 use noctorium_client::State;
 use serde_json::{json, Value};
@@ -39,30 +40,6 @@ pub fn show(ui: &mut Ui, view: &mut View, state: &State) {
 }
 
 // ------------------------------------------------------------------------------------------------------- Home
-
-const FILTERS: [(&str, &str); 8] = [
-    ("ALL", "All"),
-    ("YOUTUBE_MUSIC", "YouTube Music"),
-    ("SOUNDCLOUD", "SoundCloud"),
-    ("BANDCAMP", "Bandcamp"),
-    ("SPOTIFY", "Spotify"),
-    ("DEEZER", "Deezer"),
-    ("TIDAL", "Tidal"),
-    ("APPLE_MUSIC", "Apple Music"),
-];
-
-const MOODS: [(&str, &str); 7] =
-    [("FOCUS", "Focus"), ("GYM", "Gym"), ("CHILL", "Chill"), ("PARTY", "Party"), ("SLEEP", "Sleep"), ("SAD", "Sad"), ("HAPPY", "Happy")];
-
-/// "Good morning" and so on, by this computer's clock, as `greeting()`.
-pub fn greeting(hour: u32) -> &'static str {
-    match hour {
-        5..=11 => "Good morning",
-        12..=17 => "Good afternoon",
-        18..=22 => "Good evening",
-        _ => "Still up",
-    }
-}
 
 fn local_hour() -> u32 {
     use chrono::Timelike;
@@ -194,30 +171,6 @@ fn playlist_card(ui: &mut Ui, view: &mut View, state: &State, playlist: &Playlis
 }
 
 // ----------------------------------------------------------------------------------------------------- Search
-
-/// What a search looks for; people only for somebody who is one of them, with a username.
-const KINDS: [(&str, &str); 5] = [("MUSIC", "Music"), ("PLAYLISTS", "Playlists"), ("ARTISTS", "Artists"), ("LYRICS", "Lyrics"), ("USERS", "Users")];
-
-const MODES: [(&str, &str); 9] = [
-    ("HYBRID", "Hybrid"),
-    ("SOUNDCLOUD", "SoundCloud"),
-    ("YOUTUBE_MUSIC", "YouTube Music"),
-    ("YOUTUBE_VIDEO", "YouTube Videos"),
-    ("BANDCAMP", "Bandcamp"),
-    ("SPOTIFY", "Spotify"),
-    ("DEEZER", "Deezer"),
-    ("TIDAL", "Tidal"),
-    ("APPLE_MUSIC", "Apple Music"),
-];
-
-/// "A", "A and B", "A, B and C".
-pub fn services_line(names: &[&str]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => one.to_string(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
-}
 
 fn search(ui: &mut Ui, view: &mut View, state: &State) {
     let look = view.look;
@@ -586,11 +539,6 @@ fn list_row(ui: &mut Ui, view: &mut View, state: &State, art: Option<String>, na
     crate::app::labelled(&response, name);
     ui.add_space(7.0);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-/// "1 track", "12 tracks".
-fn tracks_line(count: usize) -> String {
-    format!("{count} {}", if count == 1 { "track" } else { "tracks" })
 }
 
 /// The head of a playlist's page: its cover, name, line, Play and Shuffle, and what else `more` can do to it.
@@ -1036,27 +984,4 @@ pub fn swatch(ui: &mut Ui, look: &Look, theme: &Value, selected: bool) -> egui::
     ui.painter().with_clip_rect(rect.shrink(4.0)).text(rect.left_bottom() + vec2(12.0, -16.0), egui::Align2::LEFT_CENTER, theme["title"].as_str().unwrap_or_default(), look::regular(12.0), field("text"));
     crate::app::labelled(&response, theme["title"].as_str().unwrap_or_default());
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-/// `ARTWORK` → `Artwork`, for a name the wire gives no title.
-pub fn title_case(name: &str) -> String {
-    let lower = name.replace('_', " ").to_lowercase();
-    let mut chars = lower.chars();
-    chars.next().map_or(String::new(), |c| c.to_uppercase().chain(chars).collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn services_are_named_in_a_sentence() {
-        assert_eq!(services_line(&["A"]), "A");
-        assert_eq!(services_line(&["A", "B"]), "A and B");
-        assert_eq!(services_line(&["A", "B", "C"]), "A, B and C");
-        assert_eq!(title_case("TWO_TONE"), "Two tone");
-        assert_eq!(greeting(8), "Good morning");
-        assert_eq!(greeting(22), "Good evening");
-        assert_eq!(greeting(23), "Still up");
-    }
 }

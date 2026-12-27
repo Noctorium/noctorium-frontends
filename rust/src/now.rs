@@ -9,25 +9,11 @@ use crate::seekbar::{self, gradient, Times};
 use crate::widgets::{self, chip, chip_with, cover, empty, laid, line, secondary};
 use crate::{clock, covers, sound, track_json};
 use eframe::egui::{self, pos2, vec2, Align, Color32, Layout, Mesh, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, UiBuilder, Vec2};
+pub use noctorium_client::desktop::{line_now, sung_line, LAYOUTS};
 use noctorium_client::parts::Track;
 use noctorium_client::State;
 use serde_json::json;
 use std::f32::consts::TAU;
-
-pub const LAYOUTS: [(&str, &str); 12] = [
-    ("SIDE_BY_SIDE", "Side by side"),
-    ("PANEL_LEFT", "Panel left"),
-    ("STAGE", "Centre stage"),
-    ("FOCUS", "Focus"),
-    ("BANNER", "Banner"),
-    ("SING_ALONG", "Sing along"),
-    ("IMMERSIVE", "Full cover"),
-    ("SPLIT", "Split"),
-    ("COVER_FLOW", "Cover flow"),
-    ("TURNTABLE", "Turntable"),
-    ("POSTER", "Poster"),
-    ("PLAYLIST", "Playlist"),
-];
 
 const PANEL: f32 = 430.0;
 
@@ -250,13 +236,6 @@ fn footer(ui: &mut Ui, view: &mut View, state: &State, track: &Track) {
 fn layout_is(state: &State, name: &str) -> bool {
     let layout = state.settings.desktop.now_playing_layout.as_str();
     layout == name || (layout.is_empty() && name == "SIDE_BY_SIDE")
-}
-
-/// The line being sung, where the lyrics here are this song's and timed.
-fn sung_line(state: &State, track: &Track) -> Option<String> {
-    let source = state.lyrics.shown().filter(|s| s.synced && crate::lyrics_are_for(state.lyrics.track_key.as_deref(), track))?;
-    let starts: Vec<Option<u64>> = source.lines.iter().map(|l| l.start_ms).collect();
-    line_now(&starts, state.position_ms()).map(|i| source.lines[i].text.trim().to_string()).filter(|t| !t.is_empty())
 }
 
 /// The cover `side` square at the middle of the column, or the visualiser in its place.
@@ -821,11 +800,6 @@ pub fn small_row(ui: &mut Ui, view: &mut View, track: &Track) -> egui::Response 
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The line sung now: the last whose start has passed.
-pub fn line_now(starts: &[Option<u64>], position: u64) -> Option<usize> {
-    starts.iter().enumerate().rev().find(|(_, s)| s.is_some_and(|s| s <= position)).map(|(i, _)| i)
-}
-
 /// The lyrics, as `LyricsPanel`: the source, then the lines, the page gliding to the one sung; a timed line seeks there.
 fn lyrics(ui: &mut Ui, view: &mut View, state: &State, track: &Track, size: f32) {
     let look = view.look;
@@ -927,18 +901,4 @@ pub fn panel_song(ui: &mut Ui, view: &mut View, track: &Track) {
         });
     });
     ui.add_space(12.0);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_line_sung_is_the_last_begun() {
-        let starts = [Some(0), Some(1000), None, Some(3000)];
-        assert_eq!(line_now(&starts, 0), Some(0));
-        assert_eq!(line_now(&starts, 2500), Some(1));
-        assert_eq!(line_now(&starts, 9000), Some(3));
-        assert_eq!(line_now(&[Some(500)], 100), None);
-    }
 }
